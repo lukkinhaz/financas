@@ -1,0 +1,308 @@
+# App de Finanças (PWA para iPhone) — Especificação
+
+Data: 2026-12-02 · Status: desenho aprovado no chat, aguardando revisão deste documento
+
+## 1. Objetivo
+
+App pessoal e simples, usado no iPhone, para controlar as finanças:
+
+- lançar gastos e entradas;
+- cadastrar contas fixas e salário, que se repetem todo mês;
+- registrar compras parceladas no cartão de crédito;
+- definir limite mensal por categoria, com aviso;
+- ver a previsão do saldo nos próximos 12 meses.
+
+Os dados ficam **somente no aparelho**. Nenhum dado financeiro sai do iPhone, exceto quando o usuário exporta um backup.
+
+## 2. Fora do escopo (versão 1)
+
+- Mais de um cartão de crédito ou mais de uma conta bancária.
+- Sincronização entre aparelhos ou nuvem.
+- Estimativa de gastos variáveis na previsão (média ou limites). A previsão usa só o que está lançado.
+- Data de fechamento da fatura: quem escolhe o mês da 1ª parcela é o usuário.
+- Alterar uma única ocorrência de conta fixa: a alteração vale para a conta inteira.
+- Relatórios, gráficos por categoria, exportação CSV.
+- Senha ou login no app.
+
+## 3. Plataforma
+
+- PWA em HTML + CSS + JavaScript puro (ES modules), sem framework, sem etapa de build e sem dependências externas.
+- Hospedagem: GitHub Pages, repositório público `financas` na conta `lukkinhaz` → `https://lukkinhaz.github.io/financas/`.
+  O repositório contém só código; nenhum dado.
+- Funciona sem internet depois da primeira abertura (service worker com cache dos arquivos do app).
+- Alvo principal: iPhone, Safari, app instalado na Tela de Início (modo standalone). Também precisa funcionar em
+  navegador de computador, para os testes.
+
+## 4. Telas
+
+Barra de abas fixa embaixo: **Início · Lançamentos · Previsão · Ajustes**, e um botão **+** grande que abre o
+formulário de lançamento em qualquer aba.
+
+### 4.1 Início
+
+- **Saldo de hoje** em destaque (vermelho se negativo).
+- Mês atual: total de entradas, total de gastos e a diferença.
+- **Limites por categoria** (só as categorias de gasto com limite definido): barra "R$ X de R$ Y". Até 79% normal,
+  de 80% a 100% amarela, acima de 100% vermelha.
+- Avisos (faixas no topo, quando se aplicam):
+  - app aberto fora do modo instalado → instruções para instalar (ver 9);
+  - saldo inicial não definido → "Defina seu saldo inicial em Ajustes" (enquanto isso, o saldo parte de zero);
+  - há dados e o último backup tem mais de 7 dias, ou nunca foi feito → "Faça um backup";
+  - erro ao salvar ou dados recuperados de arquivo corrompido (ver 8).
+
+### 4.2 Lançamentos
+
+- Mês exibido (padrão: mês atual), com setas ‹ › para trocar de mês.
+- Totais do mês no topo: entradas e gastos.
+- Lista de todos os movimentos do mês (ver 6.1), do dia mais recente para o mais antigo, agrupada por dia. Cada linha
+  mostra a descrição (ou o nome da categoria, se não houver descrição), a categoria e o valor: gasto em vermelho com
+  "−", entrada em verde com "+". Há marcadores para "fixa" e para "parcela 2/3".
+- Tocar num lançamento comum abre o formulário para editar ou excluir.
+- Tocar numa parcela abre a compra no cartão inteira para editar ou excluir.
+- Tocar numa ocorrência de conta fixa abre o cadastro da conta fixa.
+- Excluir sempre pede confirmação, com texto específico: "Excluir este lançamento?", "Excluir a compra inteira
+  (3 parcelas)?" ou "Excluir a conta fixa? Ela some de todos os meses".
+
+### 4.3 Previsão
+
+- 12 meses, começando no mês atual.
+- Gráfico de barras (SVG, sem biblioteca) com o saldo no fim de cada mês. Barras negativas em vermelho.
+- Tabela: mês, entradas, saídas, saldo no fim do mês.
+- Tocar num mês mostra o detalhe: os movimentos daquele mês agrupados em contas fixas, parcelas do cartão e
+  lançamentos.
+
+### 4.4 Ajustes
+
+- **Saldo inicial:** valor (pode ser negativo) e data ("saldo no início do dia"). A data não pode ser futura.
+- **Contas fixas e salário:** lista com opções de adicionar, editar e excluir.
+- **Categorias:** lista separada por tipo (gasto/entrada).
+  - Dá para adicionar e renomear.
+  - Limite mensal: definir ou remover, só para categorias de gasto.
+  - Excluir só é permitido se a categoria não estiver em uso. Se estiver, aparece a mensagem "Categoria em uso em N
+    itens" e nada é excluído.
+- **Cartão de crédito:** dia de vencimento (1 a 31; padrão 10).
+- **Backup:** Exportar, Importar e a data do último backup.
+- **Como instalar no iPhone:** texto com o passo a passo.
+- Versão do app.
+
+### 4.5 Formulário de lançamento (botão +)
+
+| Campo | Regra |
+|---|---|
+| Tipo | Gasto ou Entrada (padrão: Gasto) |
+| Valor | Obrigatório, maior que zero. Teclado decimal; aceita "12,50", "1.234,56" e "12.5" |
+| Data | Obrigatória (padrão: hoje). Pode ser no passado ou no futuro |
+| Categoria | Obrigatória, entre as categorias do tipo escolhido |
+| Descrição | Opcional |
+| Forma de pagamento | Só para gasto: "Pix / débito / dinheiro" (padrão) ou "Cartão de crédito" |
+| Parcelas | Só no cartão: inteiro de 1 a 24 (padrão 1) |
+| 1ª parcela em | Só no cartão: mês (padrão: o mês seguinte ao da data da compra) |
+
+- Gasto no cartão vira uma **compra no cartão** (ver 5); os demais viram **lançamento**.
+- Ao editar, dá para trocar a forma de pagamento: o item muda de lista e mantém os mesmos dados.
+- Erros aparecem no próprio campo, e o item não é salvo enquanto houver erro.
+
+### 4.6 Formulário de conta fixa
+
+| Campo | Regra |
+|---|---|
+| Tipo | Gasto ou Entrada |
+| Descrição | Obrigatória (ex.: "Aluguel", "Salário") |
+| Valor | Obrigatório, maior que zero |
+| Categoria | Obrigatória, do tipo escolhido |
+| Dia do mês | 1 a 31 |
+| Início | Mês (padrão: mês atual) |
+| Fim | Opcional; se informado, não pode ser antes do início |
+
+## 5. Modelo de dados
+
+Tudo fica salvo no `localStorage` do aparelho, na chave `financas.v1`, como um único JSON:
+
+```json
+{
+  "versao": 1,
+  "saldoInicial": { "valor": 250000, "data": "2026-12-01" },
+  "cartao": { "diaVencimento": 10 },
+  "categorias": [
+    { "id": "mercado", "nome": "Mercado", "tipo": "gasto", "limite": 80000 }
+  ],
+  "lancamentos": [
+    { "id": "…", "tipo": "gasto", "valor": 1250, "data": "2026-12-02", "categoriaId": "mercado", "descricao": "" }
+  ],
+  "comprasCartao": [
+    { "id": "…", "valorTotal": 60000, "parcelas": 3, "primeiraParcela": "2027-01",
+      "dataCompra": "2026-12-02", "categoriaId": "compras", "descricao": "Tênis" }
+  ],
+  "fixas": [
+    { "id": "…", "tipo": "entrada", "descricao": "Salário", "valor": 500000, "categoriaId": "salario",
+      "dia": 5, "inicio": "2026-12", "fim": null }
+  ],
+  "ultimoBackup": null
+}
+```
+
+- **Valores:** inteiros em centavos, sempre maiores que zero (exceto o saldo inicial, que pode ser negativo ou zero).
+- **Datas** no formato `AAAA-MM-DD`; **meses** no formato `AAAA-MM`. "Hoje" é a data local do aparelho.
+- `saldoInicial` pode ser `null`; `limite` pode ser `null` (sem limite); `ultimoBackup` é `null` ou um carimbo ISO.
+- **IDs:** gerados com `crypto.randomUUID()`, com alternativa quando a função não existir. As categorias padrão têm
+  IDs fixos.
+- **Categorias padrão:**
+  - gasto: Mercado, Moradia, Contas da casa, Transporte, Alimentação fora, Saúde, Lazer, Compras, Outros;
+  - entrada: Salário, Extra, Outros.
+
+## 6. Regras de cálculo
+
+Ficam todas num módulo puro (`js/calculos.js`), sem acesso a tela nem a armazenamento, e são testadas
+automaticamente.
+
+### 6.1 Movimentos
+
+Movimento é a unidade usada em todos os cálculos:
+`{ data, tipo, valor, categoriaId, descricao, origem, refId, parcela?, totalParcelas? }`, em que
+`origem` ∈ `lancamento | fixa | parcela`.
+
+`movimentos(dados, de, ate)` devolve todos os movimentos com data entre `de` e `ate`, inclusive:
+
+1. **Lançamento:** vira um movimento na sua data.
+2. **Conta fixa:** para cada mês M entre `inicio` e `fim` (ou sem fim), gera um movimento na data M + `dia`. Se o mês
+   tiver menos dias que `dia`, usa o último dia do mês (ex.: dia 31 em fevereiro → 28 ou 29).
+3. **Compra no cartão** com valor total T e n parcelas:
+   - valor de cada parcela = `floor(T / n)`; a última parcela leva o resto: `T − floor(T / n) × (n − 1)`;
+   - a parcela i (de 1 a n) cai no mês `primeiraParcela + (i − 1)`, no dia de vencimento do cartão (ou no último dia
+     do mês, se ele tiver menos dias).
+   - As datas das parcelas são calculadas na hora: se o dia de vencimento mudar em Ajustes, as parcelas mudam junto.
+
+### 6.2 Saldo em uma data D
+
+- **Com saldo inicial:** `saldoInicial.valor + Σ entradas − Σ gastos` dos movimentos com data entre
+  `saldoInicial.data` e D, inclusive. O saldo inicial é o saldo **no início** do dia informado, por isso os movimentos
+  desse dia contam. Movimentos anteriores à data do saldo inicial não afetam nenhum saldo.
+- **Sem saldo inicial:** parte de 0 e considera todos os movimentos com data até D.
+- **Saldo de hoje** = saldo na data de hoje.
+
+### 6.3 Previsão de 12 meses
+
+Para cada mês M, do mês atual até 11 meses à frente:
+
+- entradas(M) e saídas(M) = soma dos movimentos com data em M que também sejam posteriores ou iguais à data do saldo
+  inicial (se houver);
+- saldoFim(M) = saldo no último dia de M (regra 6.2).
+
+O mês atual inclui o mês inteiro, tanto os dias que já passaram quanto os que ainda vêm.
+
+### 6.4 Limites por categoria
+
+- **Uso no mês M** = soma dos gastos daquela categoria com data em M, de qualquer origem (lançamento, conta fixa ou
+  parcela). Aqui a data do saldo inicial não importa.
+- **Percentual** = uso ÷ limite.
+- **Situação:** `ok` abaixo de 80%, `alerta` de 80% a 100%, `estourado` acima de 100%.
+
+## 7. Backup
+
+- **Exportar:** gera o arquivo `financas-backup-AAAA-MM-DD.json`, com os dados completos mais o campo `exportadoEm`.
+  - No iPhone, usa `navigator.share({ files })` quando `navigator.canShare({ files })` permitir, o que abre o menu de
+    compartilhar → "Salvar em Arquivos". Se não permitir, baixa o arquivo por link.
+  - `ultimoBackup` é atualizado quando o compartilhamento termina, ou logo após o download. Se o usuário cancelar o
+    compartilhamento, nada muda.
+- **Importar:** campo de arquivo (`.json`).
+  - O arquivo é validado por completo: estrutura, tipos, centavos inteiros, datas válidas e categorias referenciadas
+    existentes.
+  - Se for válido, o app mostra um resumo (quantos lançamentos, compras, contas fixas e categorias) e pede confirmação
+    para **substituir todos os dados atuais**.
+  - Se for inválido, mostra o motivo e não altera nada.
+- **Lembrete:** aviso no Início quando há dados e o último backup tem mais de 7 dias, ou nunca foi feito.
+
+## 8. Armazenamento e erros
+
+- O JSON inteiro é salvo a cada alteração.
+  - Se a gravação falhar (cota cheia ou armazenamento indisponível), a mudança continua na memória e aparece a faixa
+    vermelha "Não foi possível salvar. Exporte um backup agora."
+- Na abertura, o app pede armazenamento persistente com `navigator.storage.persist()`, se a função existir.
+- Na leitura, se o JSON for inválido ou de versão desconhecida:
+  - o texto original é copiado para a chave `financas.v1.corrompido.<carimbo>`;
+  - o app começa vazio e mostra aviso oferecendo importar um backup.
+  - Nada é apagado.
+
+## 9. Instalação e funcionamento offline
+
+- `manifest.webmanifest`:
+  - `name` "Minhas Finanças" e `short_name` "Finanças";
+  - `display` standalone, com `start_url` e `scope` "./";
+  - cores de tema e de fundo;
+  - ícones de 192 e 512 px.
+- No `index.html`:
+  - `apple-touch-icon` de 180×180;
+  - metas `apple-mobile-web-app-capable` e `apple-mobile-web-app-status-bar-style`;
+  - `viewport-fit=cover` e margens de área segura (`env(safe-area-inset-*)`).
+- `sw.js`:
+  - cache primeiro, para todos os arquivos do app;
+  - o nome do cache tem versão, e ao trocar de versão os caches antigos são apagados;
+  - uma versão nova passa a valer na abertura seguinte do app.
+- Detecção do modo instalado: `navigator.standalone` (iOS) ou `matchMedia('(display-mode: standalone)')`.
+  - Fora do modo instalado, aparece a faixa: "Para seus dados ficarem guardados, instale: Compartilhar → Adicionar à
+    Tela de Início, e abra sempre pelo ícone. O que você lançar aqui no Safari fica separado do app instalado."
+
+## 10. Interface
+
+- Tudo em português do Brasil.
+  - Valores com `Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })`.
+  - Datas no formato dd/mm/aaaa e meses no formato "dez/2026".
+- Tema claro e escuro, de acordo com o sistema.
+- Área de toque de pelo menos 44 px e campos com fonte de pelo menos 16 px (evita o zoom automático do iOS).
+- Fonte do sistema. Nenhum recurso externo (fontes, CDN), para funcionar offline.
+
+## 11. Estrutura de arquivos
+
+```
+index.html
+manifest.webmanifest
+sw.js
+css/style.css
+js/app.js          inicialização, abas, troca de telas, avisos
+js/telas/*.js      inicio, lancamentos, previsao, ajustes, formularios
+js/calculos.js     regras puras da seção 6
+js/dados.js        padrões, carregar/salvar, validação, importar/exportar
+js/formato.js      moeda, datas, meses, leitura de valores digitados
+icons/             icon-180.png, icon-192.png, icon-512.png
+tests/*.test.js    testes com node --test
+docs/              esta especificação e o plano
+```
+
+## 12. Testes
+
+- **Automáticos** (`node --test`):
+  - `calculos.js`:
+    - conta fixa no dia 31 em fevereiro e em meses de 30 dias;
+    - início e fim da conta fixa;
+    - parcelas com resto de centavos;
+    - parcela no dia de vencimento, inclusive com dia de vencimento 31;
+    - saldo com e sem saldo inicial;
+    - movimento no próprio dia do saldo inicial e antes dele;
+    - previsão de 12 meses virando o ano;
+    - limites em 79%, 80%, 100% e 101%.
+  - `formato.js`:
+    - leitura de "1.234,56", "12,5", "12.5" e "0,99";
+    - recusa de vazio, zero, negativo e texto.
+  - `dados.js`:
+    - validação da importação (arquivo válido e cada tipo de erro);
+    - recuperação de JSON corrompido;
+    - criação dos dados padrão.
+- **Manuais** (navegador do computador em 375×812):
+  - cada tela;
+  - criar, editar e excluir lançamento, compra parcelada e conta fixa;
+  - limites com alerta;
+  - previsão;
+  - exportar e importar backup;
+  - funcionamento sem internet;
+  - console sem erros.
+- **No iPhone (feito pelo usuário):**
+  - instalar pela Tela de Início;
+  - lançar;
+  - fechar e reabrir;
+  - exportar backup.
+
+## 13. Critérios de pronto
+
+- Todos os testes automáticos passando.
+- Fluxos manuais da seção 12 conferidos em tamanho de iPhone, sem erros no console.
+- Publicado em `https://lukkinhaz.github.io/financas/` (após o OK do usuário) e abrindo nesse endereço.
