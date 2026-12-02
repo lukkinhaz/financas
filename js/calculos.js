@@ -1,0 +1,115 @@
+// Regras de cálculo puras: movimentos, saldo, previsão e limites.
+// Não acessa tela nem armazenamento. Valores em centavos; datas 'AAAA-MM-DD'; meses 'AAAA-MM'.
+
+import { mesDe, somarMeses, dataNoMes, inicioDoMes, fimDoMes } from './datas.js';
+
+const SEM_INICIO = '0000-01-01';
+
+const menor = (a, b) => (a < b ? a : b);
+const maior = (a, b) => (a > b ? a : b);
+
+/** Divide o total em n parcelas; a última leva os centavos que sobram. */
+export function valorParcelas(total, n) {
+  const parcela = Math.floor(total / n);
+  return Array.from({ length: n }, (_, i) => (i < n - 1 ? parcela : total - parcela * (n - 1)));
+}
+
+/**
+ * Todos os movimentos (lançamentos, ocorrências de contas fixas e parcelas do cartão)
+ * com data entre `de` e `ate`, inclusive, em ordem crescente de data.
+ */
+export function movimentos(dados, de = SEM_INICIO, ate) {
+  const lista = [];
+  const dentro = (data) => data >= de && data <= ate;
+
+  for (const l of dados.lancamentos) {
+    if (!dentro(l.data)) continue;
+    lista.push({
+      data: l.data, tipo: l.tipo, valor: l.valor, categoriaId: l.categoriaId,
+      descricao: l.descricao, origem: 'lancamento', refId: l.id,
+    });
+  }
+
+  const mesFinal = mesDe(ate);
+  for (const f of dados.fixas) {
+    const ultimoMes = f.fim ? menor(f.fim, mesFinal) : mesFinal;
+    for (let m = maior(f.inicio, mesDe(de)); m <= ultimoMes; m = somarMeses(m, 1)) {
+      const data = dataNoMes(m, f.dia);
+      if (!dentro(data)) continue;
+      lista.push({
+        data, tipo: f.tipo, valor: f.valor, categoriaId: f.categoriaId,
+        descricao: f.descricao, origem: 'fixa', refId: f.id,
+      });
+    }
+  }
+
+  for (const c of dados.comprasCartao) {
+    valorParcelas(c.valorTotal, c.parcelas).forEach((valor, i) => {
+      const data = dataNoMes(somarMeses(c.primeiraParcela, i), dados.cartao.diaVencimento);
+      if (!dentro(data)) return;
+      lista.push({
+        data, tipo: 'gasto', valor, categoriaId: c.categoriaId, descricao: c.descricao,
+        origem: 'parcela', refId: c.id, parcela: i + 1, totalParcelas: c.parcelas,
+      });
+    });
+  }
+
+  return lista.sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0));
+}
+
+function totais(movs) {
+  let entradas = 0;
+  let saidas = 0;
+  for (const m of movs) {
+    if (m.tipo === 'entrada') entradas += m.valor;
+    else saidas += m.valor;
+  }
+  return { entradas, saidas };
+}
+
+/** Saldo ao fim do dia `data`: saldo inicial (no início do dia dele) + entradas − gastos. */
+export function saldoEm(dados, data) {
+  const de = dados.saldoInicial?.data ?? SEM_INICIO;
+  const valorInicial = dados.saldoInicial?.valor ?? 0;
+  if (data < de) return valorInicial;
+  const { entradas, saidas } = totais(movimentos(dados, de, data));
+  return valorInicial + entradas - saidas;
+}
+
+/** Entradas, saídas e movimentos do mês inteiro (sem o corte do saldo inicial). */
+export function resumoMes(dados, mes) {
+  const movs = movimentos(dados, inicioDoMes(mes), fimDoMes(mes));
+  return { ...totais(movs), movimentos: movs };
+}
+
+/** Previsão mês a mês, a partir de `mesInicial`. Movimentos antes do saldo inicial não entram. */
+export function previsao(dados, mesInicial, qtd = 12) {
+  const corte = dados.saldoInicial?.data ?? SEM_INICIO;
+  return Array.from({ length: qtd }, (_, i) => {
+    const mes = somarMeses(mesInicial, i);
+    const fim = fimDoMes(mes);
+    const de = maior(inicioDoMes(mes), corte);
+    const movs = de <= fim ? movimentos(dados, de, fim) : [];
+    return { mes, ...totais(movs), saldoFim: saldoEm(dados, fim), movimentos: movs };
+  });
+}
+
+/** 'ok' abaixo de 80%, 'alerta' de 80% a 100%, 'estourado' acima de 100%. */
+export function situacaoLimite(uso, limite) {
+  if (uso * 100 < limite * 80) return 'ok';
+  if (uso <= limite) return 'alerta';
+  return 'estourado';
+}
+
+/** Uso do mês em cada categoria de gasto que tem limite. */
+export function usoLimites(dados, mes) {
+  const movs = resumoMes(dados, mes).movimentos;
+  return dados.categorias
+    .filter((c) => c.tipo === 'gasto' && c.limite != null)
+    .map((c) => {
+      const uso = movs
+        .filter((m) => m.tipo === 'gasto' && m.categoriaId === c.id)
+        .reduce((soma, m) => soma + m.valor, 0);
+      return { categoriaId: c.id, nome: c.nome, uso, limite: c.limite, situacao: situacaoLimite(uso, c.limite) };
+    });
+}
