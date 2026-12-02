@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   movimentos, valorParcelas, saldoEm, resumoMes,
   previsao, situacaoLimite, usoLimites, saldoDiario, menorDia,
+  proximoVencimento, situacaoParcelas, primeiraParcelaDe,
 } from '../js/calculos.js';
 
 function base(extra = {}) {
@@ -201,6 +202,45 @@ test('19. menorDia devolve o primeiro dia de menor saldo', () => {
   ];
   assert.equal(menorDia(dias).data, '2026-12-03');
   assert.equal(menorDia([{ data: '2026-12-01', saldo: null }]), null);
+});
+
+test('20. compra parcelada fora do cartão usa o próprio dia de vencimento', () => {
+  const c = { ...compra(3000, 3, '2027-01'), forma: 'outro', dia: 31 };
+  const d = base({ comprasCartao: [c] });
+  const movs = movimentos(d, '2026-01-01', '2027-12-31');
+  assert.deepEqual(datas(movs), ['2027-01-31', '2027-02-28', '2027-03-31']);
+  assert.ok(movs.every((m) => m.forma === 'outro'));
+  const noCartao = movimentos(base({ comprasCartao: [compra(3000, 1, '2027-01')] }), '2026-01-01', '2027-12-31');
+  assert.equal(noCartao[0].forma, 'cartao', 'compra sem "forma" (dados antigos) é do cartão');
+});
+
+test('21. proximoVencimento', () => {
+  assert.equal(proximoVencimento('2026-12-02', 10), '2026-12');
+  assert.equal(proximoVencimento('2026-12-10', 10), '2026-12');
+  assert.equal(proximoVencimento('2026-12-11', 10), '2027-01');
+  assert.equal(proximoVencimento('2027-02-28', 31), '2027-02', 'dia 31 em fevereiro cai no dia 28');
+});
+
+test('22. situacaoParcelas conta as parcelas com data antes de hoje como pagas', () => {
+  const c = compra(100000, 10, '2026-08');
+  const d = base({ comprasCartao: [c] });
+  assert.deepEqual(situacaoParcelas(d, c, '2026-12-02'), { pagas: 4, faltam: 6, mes: '2026-12' });
+  assert.deepEqual(situacaoParcelas(d, c, '2026-12-10'), { pagas: 4, faltam: 6, mes: '2026-12' });
+  assert.deepEqual(situacaoParcelas(d, c, '2026-12-11'), { pagas: 5, faltam: 5, mes: '2027-01' });
+  assert.deepEqual(situacaoParcelas(d, c, '2027-06-01'), { pagas: 10, faltam: 0, mes: '2027-05' });
+  assert.deepEqual(situacaoParcelas(d, c, '2026-01-01'), { pagas: 0, faltam: 10, mes: '2026-08' });
+});
+
+test('23. primeiraParcelaDe desfaz situacaoParcelas', () => {
+  assert.equal(primeiraParcelaDe(4, 6, '2026-12'), '2026-08');
+  assert.equal(primeiraParcelaDe(0, 3, '2027-01'), '2027-01');
+  assert.equal(primeiraParcelaDe(10, 0, '2027-05'), '2026-08');
+  const c = compra(100000, 10, '2026-08');
+  const d = base({ comprasCartao: [c] });
+  for (const hoje of ['2026-01-01', '2026-12-02', '2026-12-11', '2027-06-01']) {
+    const { pagas, faltam, mes } = situacaoParcelas(d, c, hoje);
+    assert.equal(primeiraParcelaDe(pagas, faltam, mes), '2026-08', hoje);
+  }
 });
 
 test('15. resumoMes soma entradas e saídas do mês', () => {

@@ -1,11 +1,13 @@
-// Formulários em folha inferior: lançamento/compra no cartão, conta fixa, categoria,
+// Formulários em folha inferior: lançamento/compra parcelada, conta fixa, categoria,
 // saldo inicial e cartão.
 
 import { h, abrirFolha, confirmar, mensagem } from '../ui.js';
 import { lerValor, valorParaCampo, formatarMoeda, formatarMes } from '../formato.js';
 import { dataValida, mesValido, mesDe, somarMeses } from '../datas.js';
-import { valorParcelas } from '../calculos.js';
-import { gerarId, categoriaEmUso } from '../dados.js';
+import {
+  valorParcelas, situacaoParcelas, primeiraParcelaDe, proximoVencimento,
+} from '../calculos.js';
+import { gerarId, categoriaEmUso, MAX_PARCELAS } from '../dados.js';
 
 // ---------- peças comuns ----------
 
@@ -83,7 +85,15 @@ function salvarNaLista(lista, item) {
   else lista.push(item);
 }
 
-// ---------- lançamento / compra no cartão ----------
+// ---------- lançamento / compra parcelada ----------
+
+function textoParcelas(valorTotal, n) {
+  const valores = valorParcelas(valorTotal, n);
+  if (n === 1) return `1x de ${formatarMoeda(valores[0])}`;
+  return valores[0] === valores[n - 1]
+    ? `${n}x de ${formatarMoeda(valores[0])}`
+    : `${n - 1}x de ${formatarMoeda(valores[0])} + 1x de ${formatarMoeda(valores[n - 1])}`;
+}
 
 /** item: { origem: 'lancamento' | 'parcela', refId } para editar; nada para um novo. */
 export function abrirFormLancamento(ctx, item) {
@@ -95,79 +105,125 @@ export function abrirFormLancamento(ctx, item) {
     if (!obj) return;
     original = { lista, obj };
   }
-  const ehCompra = original?.lista === 'comprasCartao';
+  const compra = original?.lista === 'comprasCartao' ? original.obj : null;
+  const situacao = compra ? situacaoParcelas(dados, compra, ctx.hoje) : null;
 
-  let tipo = ehCompra ? 'gasto' : (original?.obj.tipo ?? 'gasto');
-  let pagamento = ehCompra ? 'cartao' : 'conta';
-  let primeiraManual = ehCompra;
-  const dataInicial = ehCompra ? original.obj.dataCompra : (original?.obj.data ?? ctx.hoje);
+  let tipo = compra ? 'gasto' : (original?.obj.tipo ?? 'gasto');
+  let forma = compra && compra.forma !== 'outro' ? 'cartao' : 'conta';
+  let mesManual = Boolean(compra);
+  let modoValor = compra && compra.parcelas > 1 && compra.valorTotal % compra.parcelas === 0 ? 'parcela' : 'total';
+  const dataInicial = compra ? compra.dataCompra : (original?.obj.data ?? ctx.hoje);
+  const valorInicial = compra
+    ? (modoValor === 'parcela' ? compra.valorTotal / compra.parcelas : compra.valorTotal)
+    : original?.obj.valor;
 
-  const cValor = criarCampo('Valor', entradaValor(ehCompra ? original.obj.valorTotal : original?.obj.valor));
+  const cValor = criarCampo('Valor', entradaValor(valorInicial));
   const cData = criarCampo('Data', h('input', { type: 'date', value: dataInicial }));
   const cCategoria = criarCampo('Categoria', h('select'));
   const cDescricao = criarCampo('Descrição',
     h('input', { type: 'text', maxlength: 80, placeholder: 'Opcional', value: original?.obj.descricao ?? '' }));
-  const cParcelas = criarCampo('Parcelas',
-    selectNumeros(1, 24, (n) => (n === 1 ? 'À vista (1x)' : `${n}x`), ehCompra ? original.obj.parcelas : 1));
-  const cPrimeira = criarCampo('1ª parcela em', h('input', {
-    type: 'month',
-    value: ehCompra ? original.obj.primeiraParcela : somarMeses(mesDe(dataInicial), 1),
+  const chkParcelado = h('input', { type: 'checkbox', checked: Boolean(compra && (compra.parcelas > 1 || compra.forma === 'outro')) });
+  const cPagas = criarCampo('Já paguei',
+    selectNumeros(0, MAX_PARCELAS - 1, (n) => (n === 1 ? '1 parcela' : `${n} parcelas`), situacao?.pagas ?? 0));
+  const cFaltam = criarCampo('Faltam',
+    selectNumeros(0, MAX_PARCELAS, (n) => (n === 1 ? '1 parcela' : `${n} parcelas`), situacao?.faltam ?? 2));
+  const cDia = criarCampo('Dia de vencimento das parcelas',
+    selectNumeros(1, 31, (n) => `Dia ${n}`, compra?.dia ?? Number(dataInicial.slice(8, 10))));
+  const cMes = criarCampo('1ª parcela em', h('input', {
+    type: 'month', value: situacao?.mes ?? somarMeses(mesDe(dataInicial), 1),
   }));
   const previa = h('p', { class: 'previa' });
 
   preencherCategorias(cCategoria.entrada, dados, tipo, original?.obj.categoriaId);
 
   const grupoPagamento = segmentado('pagamento', 'Forma de pagamento',
-    [['conta', 'Pix / débito / dinheiro'], ['cartao', 'Cartão de crédito']], pagamento, (v) => {
-      pagamento = v;
+    [['conta', 'Pix / débito / dinheiro'], ['cartao', 'Cartão de crédito']], forma, (v) => {
+      forma = v;
       atualizar();
     });
-  const grupoCartao = h('div', { class: 'grupo-cartao' }, cParcelas.el, cPrimeira.el, previa);
+  const linhaParcelado = h('label', { class: 'campo-check' }, chkParcelado, h('span', {}, 'Compra parcelada'));
+  const segValor = segmentado('modo-valor', 'Valor informado',
+    [['parcela', 'De cada parcela'], ['total', 'Total da compra']], modoValor, (v) => {
+      modoValor = v;
+      atualizar();
+    });
+  const linhaContagem = h('div', { class: 'linha-dupla' }, cPagas.el, cFaltam.el);
+  const grupoParcelas = h('div', { class: 'grupo-cartao' }, linhaContagem, segValor, cDia.el, cMes.el, previa);
 
-  function noCartao() {
-    return tipo === 'gasto' && pagamento === 'cartao';
+  const parcelado = () => tipo === 'gasto' && chkParcelado.checked;
+  const ehCompra = () => tipo === 'gasto' && (forma === 'cartao' || chkParcelado.checked);
+  const diaVencimento = () => (forma === 'cartao' ? dados.cartao.diaVencimento : Number(cDia.entrada.value));
+  const contagem = () => (parcelado()
+    ? { pagas: Number(cPagas.entrada.value), faltam: Number(cFaltam.entrada.value) }
+    : { pagas: 0, faltam: 1 });
+
+  function valorTotalDigitado(n) {
+    const valor = lerValor(cValor.entrada.value);
+    if (valor == null) return null;
+    return parcelado() && modoValor === 'parcela' ? valor * n : valor;
   }
 
   function atualizar() {
-    grupoPagamento.hidden = tipo !== 'gasto';
-    grupoCartao.hidden = !noCartao();
-    cValor.rotular(noCartao() ? 'Valor total da compra' : 'Valor');
-    cData.rotular(noCartao() ? 'Data da compra' : 'Data');
+    const { pagas, faltam } = contagem();
+    const n = pagas + faltam;
 
-    const valor = lerValor(cValor.entrada.value);
-    const n = Number(cParcelas.entrada.value);
-    const primeira = cPrimeira.entrada.value;
-    if (!noCartao() || valor == null || valor < n || !mesValido(primeira)) {
+    grupoPagamento.hidden = tipo !== 'gasto';
+    linhaParcelado.hidden = tipo !== 'gasto';
+    grupoParcelas.hidden = !ehCompra();
+    linhaContagem.hidden = !parcelado();
+    segValor.hidden = !parcelado();
+    cDia.el.hidden = !(parcelado() && forma === 'conta');
+
+    if (!mesManual) {
+      cMes.entrada.value = pagas > 0
+        ? proximoVencimento(ctx.hoje, diaVencimento())
+        : somarMeses(mesDe(dataValida(cData.entrada.value) ? cData.entrada.value : ctx.hoje), 1);
+    }
+
+    if (!parcelado()) cMes.rotular('Cai na fatura de');
+    else if (pagas === 0) cMes.rotular('1ª parcela em');
+    else if (faltam === 0) cMes.rotular('Última parcela foi em');
+    else cMes.rotular('Próxima parcela em');
+
+    if (parcelado()) cValor.rotular(modoValor === 'parcela' ? 'Valor de cada parcela' : 'Valor total da compra');
+    else cValor.rotular('Valor');
+    cData.rotular(ehCompra() ? 'Data da compra' : 'Data');
+
+    const total = valorTotalDigitado(n);
+    const mes = cMes.entrada.value;
+    if (!ehCompra() || total == null || n < 1 || n > MAX_PARCELAS || total < n || !mesValido(mes)) {
       previa.textContent = '';
       return;
     }
-    const valores = valorParcelas(valor, n);
-    const iguais = valores[0] === valores[n - 1];
-    const texto = iguais
-      ? `${n}x de ${formatarMoeda(valores[0])}`
-      : `${n - 1}x de ${formatarMoeda(valores[0])} + 1x de ${formatarMoeda(valores[n - 1])}`;
-    const periodo = n === 1
-      ? `em ${formatarMes(primeira)}`
-      : `de ${formatarMes(primeira)} a ${formatarMes(somarMeses(primeira, n - 1))}`;
-    previa.textContent = `${texto}, ${periodo}, no dia ${dados.cartao.diaVencimento}.`;
+    const dia = diaVencimento();
+    if (!parcelado()) {
+      previa.textContent = `Cai na fatura de ${formatarMes(mes)}, no dia ${dia}.`;
+      return;
+    }
+    const partes = [`${textoParcelas(total, n)} (total ${formatarMoeda(total)}).`];
+    if (faltam === 0) partes.push('Todas já pagas.');
+    else {
+      const periodo = faltam === 1
+        ? `em ${formatarMes(mes)}`
+        : `de ${formatarMes(mes)} a ${formatarMes(somarMeses(mes, faltam - 1))}`;
+      partes.push(`${pagas > 0 ? `${pagas} já pagas; faltam` : 'Faltam'} ${faltam}, ${periodo}, no dia ${dia}.`);
+    }
+    previa.textContent = partes.join(' ');
   }
 
-  cValor.entrada.addEventListener('input', atualizar);
-  cParcelas.entrada.addEventListener('change', atualizar);
-  cPrimeira.entrada.addEventListener('change', () => {
-    primeiraManual = true;
+  for (const campo of [cValor.entrada]) campo.addEventListener('input', atualizar);
+  for (const campo of [cPagas.entrada, cFaltam.entrada, cDia.entrada, chkParcelado]) {
+    campo.addEventListener('change', atualizar);
+  }
+  cMes.entrada.addEventListener('change', () => {
+    mesManual = true;
     atualizar();
   });
-  cData.entrada.addEventListener('change', () => {
-    if (!primeiraManual && dataValida(cData.entrada.value)) {
-      cPrimeira.entrada.value = somarMeses(mesDe(cData.entrada.value), 1);
-    }
-    atualizar();
-  });
+  cData.entrada.addEventListener('change', atualizar);
 
   async function excluir() {
-    const n = original.obj.parcelas;
-    const pergunta = ehCompra
+    const n = compra?.parcelas;
+    const pergunta = compra
       ? `Excluir a compra inteira (${n} ${n === 1 ? 'parcela' : 'parcelas'})?`
       : 'Excluir este lançamento?';
     if (!(await confirmar(pergunta))) return;
@@ -179,20 +235,26 @@ export function abrirFormLancamento(ctx, item) {
 
   function salvar(evento) {
     evento.preventDefault();
+    const { pagas, faltam } = contagem();
+    const n = pagas + faltam;
     const valor = lerValor(cValor.entrada.value);
+    const total = valorTotalDigitado(n);
     const data = cData.entrada.value;
     const categoriaId = cCategoria.entrada.value;
-    const parcelas = Number(cParcelas.entrada.value);
-    const primeiraParcela = cPrimeira.entrada.value;
-    const cartao = noCartao();
+    const mes = cMes.entrada.value;
+    const comoCompra = ehCompra();
 
     const erros = {};
     if (valor == null) erros.valor = 'Informe um valor maior que zero.';
-    else if (cartao && valor < parcelas) erros.valor = 'Valor pequeno demais para esse número de parcelas.';
+    else if (comoCompra && n >= 1 && total < n) erros.valor = 'Valor pequeno demais para esse número de parcelas.';
     if (!dataValida(data)) erros.data = 'Informe uma data válida.';
     if (!categoriaId) erros.categoria = 'Escolha uma categoria.';
-    if (cartao && !mesValido(primeiraParcela)) erros.primeira = 'Informe o mês da 1ª parcela.';
-    const campos = { valor: cValor, data: cData, categoria: cCategoria, primeira: cPrimeira };
+    if (comoCompra) {
+      if (n < 1) erros.faltam = 'Informe pelo menos 1 parcela.';
+      else if (n > MAX_PARCELAS) erros.faltam = `No máximo ${MAX_PARCELAS} parcelas no total.`;
+      if (!mesValido(mes)) erros.mes = 'Informe o mês.';
+    }
+    const campos = { valor: cValor, data: cData, categoria: cCategoria, faltam: cFaltam, mes: cMes };
     if (!semErros(campos, erros)) return;
 
     const id = original?.obj.id ?? gerarId();
@@ -200,8 +262,13 @@ export function abrirFormLancamento(ctx, item) {
     ctx.alterar((d) => {
       d.lancamentos = d.lancamentos.filter((x) => x.id !== id);
       d.comprasCartao = d.comprasCartao.filter((x) => x.id !== id);
-      if (cartao) {
-        d.comprasCartao.push({ id, valorTotal: valor, parcelas, primeiraParcela, dataCompra: data, categoriaId, descricao });
+      if (comoCompra) {
+        d.comprasCartao.push({
+          id, valorTotal: total, parcelas: n, primeiraParcela: primeiraParcelaDe(pagas, faltam, mes),
+          dataCompra: data, categoriaId, descricao,
+          forma: forma === 'cartao' ? 'cartao' : 'outro',
+          dia: forma === 'cartao' ? null : Number(cDia.entrada.value),
+        });
       } else {
         d.lancamentos.push({ id, tipo, valor, data, categoriaId, descricao });
       }
@@ -216,10 +283,12 @@ export function abrirFormLancamento(ctx, item) {
       atualizar();
     }),
     cValor.el, cData.el, cCategoria.el, cDescricao.el,
-    grupoPagamento, grupoCartao,
+    grupoPagamento, linhaParcelado, grupoParcelas,
     botoesAcao(original ? excluir : null));
 
-  const titulo = !original ? 'Novo lançamento' : (ehCompra ? 'Compra no cartão' : 'Editar lançamento');
+  let titulo = 'Novo lançamento';
+  if (compra) titulo = compra.forma === 'outro' ? 'Compra parcelada' : 'Compra no cartão';
+  else if (original) titulo = 'Editar lançamento';
   const folha = abrirFolha(titulo, formulario);
   atualizar();
 }

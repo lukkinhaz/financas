@@ -14,8 +14,39 @@ export function valorParcelas(total, n) {
   return Array.from({ length: n }, (_, i) => (i < n - 1 ? parcela : total - parcela * (n - 1)));
 }
 
+/** Dia do mês em que as parcelas da compra vencem: o do cartão, ou o da própria compra fora do cartão. */
+export function diaDaCompra(dados, compra) {
+  return compra.forma === 'outro' ? compra.dia : dados.cartao.diaVencimento;
+}
+
+/** Mês do próximo vencimento num dia fixo, contando a partir de hoje (o próprio dia de hoje ainda vale). */
+export function proximoVencimento(hoje, dia) {
+  const mes = mesDe(hoje);
+  return dataNoMes(mes, dia) >= hoje ? mes : somarMeses(mes, 1);
+}
+
 /**
- * Todos os movimentos (lançamentos, ocorrências de contas fixas e parcelas do cartão)
+ * Quantas parcelas da compra já passaram (data antes de hoje) e quantas faltam.
+ * `mes` é o mês da próxima parcela; se não faltar nenhuma, o mês da última.
+ */
+export function situacaoParcelas(dados, compra, hoje) {
+  const dia = diaDaCompra(dados, compra);
+  let pagas = 0;
+  for (let i = 0; i < compra.parcelas; i++) {
+    if (dataNoMes(somarMeses(compra.primeiraParcela, i), dia) < hoje) pagas++;
+  }
+  const faltam = compra.parcelas - pagas;
+  const mes = somarMeses(compra.primeiraParcela, faltam > 0 ? pagas : compra.parcelas - 1);
+  return { pagas, faltam, mes };
+}
+
+/** Mês da 1ª parcela a partir de "já paguei", "faltam" e o mês de referência (próxima ou última parcela). */
+export function primeiraParcelaDe(pagas, faltam, mes) {
+  return somarMeses(mes, faltam > 0 ? -pagas : -(pagas - 1));
+}
+
+/**
+ * Todos os movimentos (lançamentos, ocorrências de contas fixas e parcelas de compras)
  * com data entre `de` e `ate`, inclusive, em ordem crescente de data.
  */
 export function movimentos(dados, de = SEM_INICIO, ate) {
@@ -44,12 +75,14 @@ export function movimentos(dados, de = SEM_INICIO, ate) {
   }
 
   for (const c of dados.comprasCartao) {
+    const dia = diaDaCompra(dados, c);
     valorParcelas(c.valorTotal, c.parcelas).forEach((valor, i) => {
-      const data = dataNoMes(somarMeses(c.primeiraParcela, i), dados.cartao.diaVencimento);
+      const data = dataNoMes(somarMeses(c.primeiraParcela, i), dia);
       if (!dentro(data)) return;
       lista.push({
         data, tipo: 'gasto', valor, categoriaId: c.categoriaId, descricao: c.descricao,
         origem: 'parcela', refId: c.id, parcela: i + 1, totalParcelas: c.parcelas,
+        forma: c.forma ?? 'cartao',
       });
     });
   }

@@ -20,7 +20,7 @@ const storageQuebrado = {
 function comItens() {
   const d = dadosPadrao();
   d.lancamentos.push({ id: 'l1', tipo: 'gasto', valor: 1250, data: '2026-12-02', categoriaId: 'mercado', descricao: 'Feira' });
-  d.comprasCartao.push({ id: 'c1', valorTotal: 60000, parcelas: 3, primeiraParcela: '2027-01', dataCompra: '2026-12-02', categoriaId: 'compras', descricao: 'Tênis' });
+  d.comprasCartao.push({ id: 'c1', valorTotal: 60000, parcelas: 3, primeiraParcela: '2027-01', dataCompra: '2026-12-02', categoriaId: 'compras', descricao: 'Tênis', forma: 'cartao', dia: null });
   d.fixas.push({ id: 'f1', tipo: 'entrada', descricao: 'Salário', valor: 500000, categoriaId: 'salario', dia: 5, inicio: '2026-12', fim: null });
   return d;
 }
@@ -70,10 +70,30 @@ test('4. lançamento inválido', () => {
   }
 });
 
-test('5. compra no cartão com parcelas demais', () => {
+test('5. compra parcelada: limite de 60 parcelas e forma de pagamento', () => {
   const d = comItens();
-  d.comprasCartao[0].parcelas = 25;
-  assert.match(erroDe(d), /Compra no cartão 1/);
+  d.comprasCartao[0].parcelas = 60;
+  assert.equal(validarDados(d).ok, true, '60 parcelas é o máximo');
+  d.comprasCartao[0].parcelas = 61;
+  assert.match(erroDe(d), /Compra parcelada 1/);
+
+  const fora = comItens();
+  Object.assign(fora.comprasCartao[0], { forma: 'outro', dia: null });
+  assert.match(erroDe(fora), /Compra parcelada 1/, 'fora do cartão precisa do dia');
+  fora.comprasCartao[0].dia = 15;
+  assert.equal(validarDados(fora).ok, true);
+  fora.comprasCartao[0].forma = 'boleto';
+  assert.match(erroDe(fora), /Compra parcelada 1/);
+});
+
+test('5b. compra antiga, sem "forma", é aceita como do cartão', () => {
+  const d = comItens();
+  delete d.comprasCartao[0].forma;
+  delete d.comprasCartao[0].dia;
+  const r = validarDados(d);
+  assert.equal(r.ok, true);
+  assert.equal(r.dados.comprasCartao[0].forma, 'cartao');
+  assert.equal(r.dados.comprasCartao[0].dia, null);
 });
 
 test('6. conta fixa com fim antes do início', () => {

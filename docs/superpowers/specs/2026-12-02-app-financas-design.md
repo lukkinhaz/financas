@@ -65,6 +65,13 @@ formulário de lançamento em qualquer aba.
 
 ### 4.3 Previsão
 
+- **Dia a dia** (versão 1.1), no topo, com setas ‹ › para trocar de mês (abre no mês atual):
+  - gráfico em degraus do saldo no fim de cada dia (regra 6.5), com a marca "hoje", o dia de menor saldo destacado
+    (vermelho se negativo) e a linha do zero quando o saldo cruza o zero;
+  - resumo: menor saldo (dia e valor), saldo de hoje (no mês atual) e saldo no fim do mês;
+  - tocar ou arrastar no gráfico mostra o saldo do dia e as entradas e saídas dele;
+  - dias antes da data do saldo inicial ficam em branco.
+  O mesmo bloco aparece no detalhe de cada mês.
 - 12 meses, começando no mês atual.
 - Gráfico de barras (SVG, sem biblioteca) com o saldo no fim de cada mês. Barras negativas em vermelho.
 - Tabela: mês, entradas, saídas, saldo no fim do mês.
@@ -95,10 +102,16 @@ formulário de lançamento em qualquer aba.
 | Categoria | Obrigatória, entre as categorias do tipo escolhido |
 | Descrição | Opcional |
 | Forma de pagamento | Só para gasto: "Pix / débito / dinheiro" (padrão) ou "Cartão de crédito" |
-| Parcelas | Só no cartão: inteiro de 1 a 24 (padrão 1) |
-| 1ª parcela em | Só no cartão: mês (padrão: o mês seguinte ao da data da compra) |
+| Compra parcelada | Só para gasto, nas duas formas de pagamento (versão 1.1) |
+| Já paguei / Faltam | Só se parcelada: 0 a 59 / 0 a 60; total (soma) de 1 a 60 |
+| Valor informado | Só se parcelada: "De cada parcela" (total = parcela × total de parcelas) ou "Total da compra" |
+| Dia de vencimento das parcelas | Só se parcelada fora do cartão: 1 a 31 (padrão: dia da data da compra) |
+| Mês | Rótulo conforme o caso: "Cai na fatura de" (cartão à vista), "1ª parcela em" (nenhuma paga), "Próxima parcela em" (há pagas e faltam), "Última parcela foi em" (todas pagas). Padrão: mês seguinte à data da compra; com parcelas já pagas, o próximo vencimento a partir de hoje |
 
-- Gasto no cartão vira uma **compra no cartão** (ver 5); os demais viram **lançamento**.
+- Gasto no cartão ou parcelado vira uma **compra parcelada** (ver 5); os demais viram **lançamento**.
+- A 1ª parcela gravada é calculada pela regra 6.6. As parcelas "já pagas" ficam nos meses anteriores: aparecem no
+  histórico e só mexem no saldo se caírem a partir da data do saldo inicial.
+- Ao editar, "Já paguei" e "Faltam" são calculados pela data de hoje (regra 6.6).
 - Ao editar, dá para trocar a forma de pagamento: o item muda de lista e mantém os mesmos dados.
 - Erros aparecem no próprio campo, e o item não é salvo enquanto houver erro.
 
@@ -131,7 +144,8 @@ Tudo fica salvo no `localStorage` do aparelho, na chave `financas.v1`, como um �
   ],
   "comprasCartao": [
     { "id": "…", "valorTotal": 60000, "parcelas": 3, "primeiraParcela": "2027-01",
-      "dataCompra": "2026-12-02", "categoriaId": "compras", "descricao": "Tênis" }
+      "dataCompra": "2026-12-02", "categoriaId": "compras", "descricao": "Tênis",
+      "forma": "cartao", "dia": null }
   ],
   "fixas": [
     { "id": "…", "tipo": "entrada", "descricao": "Salário", "valor": 500000, "categoriaId": "salario",
@@ -144,6 +158,10 @@ Tudo fica salvo no `localStorage` do aparelho, na chave `financas.v1`, como um �
 - **Valores:** inteiros em centavos, sempre maiores que zero (exceto o saldo inicial, que pode ser negativo ou zero).
 - **Datas** no formato `AAAA-MM-DD`; **meses** no formato `AAAA-MM`. "Hoje" é a data local do aparelho.
 - `saldoInicial` pode ser `null`; `limite` pode ser `null` (sem limite); `ultimoBackup` é `null` ou um carimbo ISO.
+- `comprasCartao` guarda todas as compras parceladas (o nome da chave ficou da versão 1.0):
+  - `forma` é `cartao` ou `outro`; `dia` (1 a 31) é obrigatório em `outro` e `null` em `cartao`;
+  - `parcelas` vai de 1 a 60;
+  - compras sem `forma` (dados e backups da versão 1.0) são lidas como `cartao`.
 - **IDs:** gerados com `crypto.randomUUID()`, com alternativa quando a função não existir. As categorias padrão têm
   IDs fixos.
 - **Categorias padrão:**
@@ -166,7 +184,7 @@ Movimento é a unidade usada em todos os cálculos:
 1. **Lançamento:** vira um movimento na sua data.
 2. **Conta fixa:** para cada mês M entre `inicio` e `fim` (ou sem fim), gera um movimento na data M + `dia`. Se o mês
    tiver menos dias que `dia`, usa o último dia do mês (ex.: dia 31 em fevereiro → 28 ou 29).
-3. **Compra no cartão** com valor total T e n parcelas:
+3. **Compra parcelada** (no cartão ou fora dele; ver 6.6 para o dia) com valor total T e n parcelas:
    - valor de cada parcela = `floor(T / n)`; a última parcela leva o resto: `T − floor(T / n) × (n − 1)`;
    - a parcela i (de 1 a n) cai no mês `primeiraParcela + (i − 1)`, no dia de vencimento do cartão (ou no último dia
      do mês, se ele tiver menos dias).
@@ -196,6 +214,25 @@ O mês atual inclui o mês inteiro, tanto os dias que já passaram quanto os que
   parcela). Aqui a data do saldo inicial não importa.
 - **Percentual** = uso ÷ limite.
 - **Situação:** `ok` abaixo de 80%, `alerta` de 80% a 100%, `estourado` acima de 100%.
+
+### 6.5 Saldo dia a dia
+
+`saldoDiario(dados, mes)` devolve, para cada dia do mês, `{ data, saldo, entradas, saidas }`:
+- `saldo` = saldo no fim do dia (regra 6.2), ou `null` antes da data do saldo inicial;
+- o último dia do mês tem o mesmo saldo que `saldoFim` da previsão (6.3).
+
+`menorDia(dias)` devolve o primeiro dia com o menor saldo, ignorando os dias sem saldo.
+
+### 6.6 Parcelas já pagas
+
+- **Dia das parcelas:** compra no cartão usa o vencimento do cartão; fora do cartão usa o `dia` da compra.
+- **Situação na data de hoje:** pagas = parcelas com data **antes** de hoje; faltam = total − pagas.
+  - O mês de referência é o da próxima parcela; se não faltar nenhuma, o da última.
+- **1ª parcela a partir do formulário:**
+  - se faltam > 0: mês de referência − pagas;
+  - se faltam = 0: mês de referência − (pagas − 1).
+- **Próximo vencimento a partir de hoje** (usado como padrão quando há parcelas já pagas): o mês atual, se o dia de
+  vencimento deste mês ainda não passou (hoje conta); senão, o mês seguinte.
 
 ## 7. Backup
 

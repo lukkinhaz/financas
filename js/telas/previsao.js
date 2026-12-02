@@ -60,7 +60,7 @@ function grafico(meses, aoTocar) {
 function abrirDetalhe(ctx, m) {
   const grupos = [
     ['Contas fixas', m.movimentos.filter((x) => x.origem === 'fixa')],
-    ['Parcelas do cartão', m.movimentos.filter((x) => x.origem === 'parcela')],
+    ['Parcelas e cartão', m.movimentos.filter((x) => x.origem === 'parcela')],
     ['Lançamentos', m.movimentos.filter((x) => x.origem === 'lancamento')],
   ].filter(([, lista]) => lista.length > 0);
 
@@ -104,6 +104,6 @@ export function telaPrevisao(ctx) {
             h('span', { class: 'gasto' }, `− ${formatarMoeda(m.saidas)}`))),
         h('span', { class: `valor ${m.saldoFim < 0 ? 'negativo' : ''}` }, formatarMoeda(m.saldoFim)))))),
     h('p', { class: 'dica' },
-      'A previsão considera só o que está lançado: contas fixas, salário, parcelas do cartão e '
+      'A previsão considera só o que está lançado: contas fixas, salário, parcelas e '
       + 'lançamentos com data futura. Gastos do dia a dia ainda não lançados não entram.'));
 }

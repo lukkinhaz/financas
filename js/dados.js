@@ -5,6 +5,8 @@ import { dataValida, mesValido } from './datas.js';
 
 export const CHAVE = 'financas.v1';
 export const VERSAO = 1;
+export const MAX_PARCELAS = 60;
+const FORMAS = ['cartao', 'outro'];
 const SETE_DIAS_MS = 7 * 24 * 60 * 60 * 1000;
 
 const CATEGORIAS_PADRAO = [
@@ -103,10 +105,13 @@ function normalizar(obj) {
     };
   });
 
-  const comprasCartao = lista('comprasCartao', 'compras no cartão').map((c, i) => {
-    const onde = `Compra no cartão ${i + 1}`;
+  const comprasCartao = lista('comprasCartao', 'compras parceladas').map((c, i) => {
+    const onde = `Compra parcelada ${i + 1}`;
     if (!ehObjeto(c) || !textoNaoVazio(c.id)) falha(`${onde}: dados inválidos.`);
-    if (!inteiroEntre(c.parcelas, 1, 24)) falha(`${onde}: número de parcelas inválido.`);
+    const forma = c.forma ?? 'cartao';
+    if (!FORMAS.includes(forma)) falha(`${onde}: forma de pagamento inválida.`);
+    if (forma === 'outro' && !inteiroEntre(c.dia, 1, 31)) falha(`${onde}: dia de vencimento inválido.`);
+    if (!inteiroEntre(c.parcelas, 1, MAX_PARCELAS)) falha(`${onde}: número de parcelas inválido.`);
     if (!inteiroPositivo(c.valorTotal) || c.valorTotal < c.parcelas) falha(`${onde}: valor inválido.`);
     if (!mesValido(c.primeiraParcela)) falha(`${onde}: mês da 1ª parcela inválido.`);
     if (!dataValida(c.dataCompra)) falha(`${onde}: data da compra inválida.`);
@@ -114,6 +119,7 @@ function normalizar(obj) {
     return {
       id: c.id, valorTotal: c.valorTotal, parcelas: c.parcelas, primeiraParcela: c.primeiraParcela,
       dataCompra: c.dataCompra, categoriaId: c.categoriaId, descricao: texto(c.descricao, onde),
+      forma, dia: forma === 'outro' ? c.dia : null,
     };
   });
 

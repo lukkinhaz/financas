@@ -9,6 +9,7 @@ import { capitalizar, nomeCategoria, valorComSinal, botaoLink } from './comum.js
 
 function marcador(m) {
   if (m.origem === 'fixa') return h('span', { class: 'marcador' }, 'fixa');
+  if (m.origem === 'parcela' && m.totalParcelas === 1) return h('span', { class: 'marcador' }, 'cartão');
   if (m.origem === 'parcela') return h('span', { class: 'marcador' }, `parcela ${m.parcela}/${m.totalParcelas}`);
   return null;
 }

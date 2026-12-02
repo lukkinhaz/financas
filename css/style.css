@@ -480,5 +480,6 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.42); }
   border-radius: 12px;
   background: var(--primaria-suave);
 }
+.linha-dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .previa { font-size: 14px; font-weight: 600; color: var(--primaria); }
 .previa:empty { display: none; }
