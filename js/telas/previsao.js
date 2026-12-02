@@ -2,10 +2,25 @@
 
 import { h, s, abrirFolha } from '../ui.js';
 import { previsao } from '../calculos.js';
-import { mesDe } from '../datas.js';
+import { mesDe, somarMeses } from '../datas.js';
 import { formatarMoeda, formatarMes, formatarMesLongo, MESES_CURTOS } from '../formato.js';
 import { capitalizar, linhaResumo } from './comum.js';
 import { itemMovimento } from './lancamentos.js';
+import { blocoDiario } from './diario.js';
+
+function cartaoDiario(ctx) {
+  const mes = ctx.ui.mesDiario ?? mesDe(ctx.hoje);
+  const trocar = (n) => {
+    ctx.ui.mesDiario = somarMeses(mes, n);
+    ctx.redesenhar();
+  };
+  return h('section', { class: 'cartao' },
+    h('div', { class: 'nav-mes' },
+      h('button', { type: 'button', class: 'botao-icone', 'aria-label': 'Mês anterior', onclick: () => trocar(-1) }, '‹'),
+      h('h2', {}, `Dia a dia · ${capitalizar(formatarMes(mes))}`),
+      h('button', { type: 'button', class: 'botao-icone', 'aria-label': 'Próximo mês', onclick: () => trocar(1) }, '›')),
+    blocoDiario(ctx, mes));
+}
 
 function grafico(meses, aoTocar) {
   const largura = 340;
@@ -56,6 +71,7 @@ function abrirDetalhe(ctx, m) {
       linhaResumo('Entradas', `+ ${formatarMoeda(m.entradas)}`, 'entrada'),
       linhaResumo('Saídas', `− ${formatarMoeda(m.saidas)}`, 'gasto'),
       linhaResumo('Saldo no fim do mês', formatarMoeda(m.saldoFim), m.saldoFim < 0 ? 'negativo' : '')),
+    h('div', { class: 'cartao' }, h('h2', {}, 'Dia a dia'), blocoDiario(ctx, m.mes)),
     grupos.length === 0
       ? h('p', { class: 'vazio' }, 'Nada lançado para este mês.')
       : grupos.map(([titulo, lista]) => h('section', { class: 'grupo-dia' },
@@ -70,7 +86,9 @@ export function telaPrevisao(ctx) {
   const detalhe = (m) => abrirDetalhe(ctx, m);
 
   return h('div', { class: 'tela' },
+    cartaoDiario(ctx),
     h('section', { class: 'cartao' },
+      h('h2', {}, 'Próximos 12 meses'),
       linhaResumo(`Saldo previsto em ${formatarMes(ultimo.mes)}`, formatarMoeda(ultimo.saldoFim),
         ultimo.saldoFim < 0 ? 'negativo' : ''),
       linhaResumo(`Menor saldo (${formatarMes(menor.mes)})`, formatarMoeda(menor.saldoFim),

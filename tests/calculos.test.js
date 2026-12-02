@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   movimentos, valorParcelas, saldoEm, resumoMes,
-  previsao, situacaoLimite, usoLimites,
+  previsao, situacaoLimite, usoLimites, saldoDiario, menorDia,
 } from '../js/calculos.js';
 
 function base(extra = {}) {
@@ -147,6 +147,60 @@ test('14. usoLimites soma lançamentos e parcelas do mês, sem corte do saldo in
   assert.deepEqual(usoLimites(d, '2026-12'), [
     { categoriaId: 'mercado', nome: 'Mercado', uso: 8000, limite: 10000, situacao: 'alerta' },
   ]);
+});
+
+test('16. saldoDiario: saldo no fim de cada dia, batendo com a previsão do mês', () => {
+  const d = base({
+    saldoInicial: { valor: 100000, data: '2026-12-01' },
+    fixas: [fixa('entrada', 500000, 5, '2026-12'), fixa('gasto', 150000, 10, '2026-12')],
+    lancamentos: [lanc('gasto', 2000, '2026-12-10')],
+  });
+  const dias = saldoDiario(d, '2026-12');
+  assert.equal(dias.length, 31);
+  assert.deepEqual(dias[0], { data: '2026-12-01', saldo: 100000, entradas: 0, saidas: 0 });
+  assert.equal(dias[3].saldo, 100000);
+  assert.deepEqual(dias[4], { data: '2026-12-05', saldo: 600000, entradas: 500000, saidas: 0 });
+  assert.deepEqual(dias[9], { data: '2026-12-10', saldo: 448000, entradas: 0, saidas: 152000 });
+  assert.equal(dias[30].saldo, 448000);
+  assert.equal(dias[30].saldo, previsao(d, '2026-12', 1)[0].saldoFim);
+});
+
+test('17. saldoDiario deixa em branco os dias antes do saldo inicial', () => {
+  const d = base({
+    saldoInicial: { valor: 0, data: '2026-12-15' },
+    lancamentos: [lanc('gasto', 500, '2026-12-03'), lanc('gasto', 1000, '2026-12-20')],
+  });
+  const dias = saldoDiario(d, '2026-12');
+  assert.ok(dias.slice(0, 14).every((x) => x.saldo === null));
+  assert.equal(dias[2].saidas, 500, 'o movimento continua listado no dia');
+  assert.equal(dias[14].saldo, 0);
+  assert.equal(dias[19].saldo, -1000);
+  assert.equal(dias[30].saldo, -1000);
+});
+
+test('18. saldoDiario em meses seguintes e em fevereiro', () => {
+  const d = base({
+    saldoInicial: { valor: 1000, data: '2026-12-01' },
+    fixas: [fixa('gasto', 100, 31, '2026-12')],
+  });
+  const fev = saldoDiario(d, '2027-02');
+  assert.equal(fev.length, 28);
+  assert.equal(fev[0].saldo, 1000 - 100 - 100, 'dez e jan já descontados');
+  assert.equal(fev[27].saldo, 700, 'dia 31 cai em 28/02');
+  const antes = saldoDiario(d, '2026-11');
+  assert.ok(antes.every((x) => x.saldo === null));
+});
+
+test('19. menorDia devolve o primeiro dia de menor saldo', () => {
+  const dias = [
+    { data: '2026-12-01', saldo: null },
+    { data: '2026-12-02', saldo: 300 },
+    { data: '2026-12-03', saldo: -50 },
+    { data: '2026-12-04', saldo: -50 },
+    { data: '2026-12-05', saldo: 10 },
+  ];
+  assert.equal(menorDia(dias).data, '2026-12-03');
+  assert.equal(menorDia([{ data: '2026-12-01', saldo: null }]), null);
 });
 
 test('15. resumoMes soma entradas e saídas do mês', () => {

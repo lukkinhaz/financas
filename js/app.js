@@ -9,7 +9,7 @@ import { telaAjustes } from './telas/ajustes.js';
 import { abrirFormLancamento } from './telas/formularios.js';
 import { faixa, botaoLink } from './telas/comum.js';
 
-const VERSAO_APP = '1.0.0';
+const VERSAO_APP = '1.1.0';
 
 const TELAS = {
   inicio: { titulo: 'Início', render: telaInicio },
@@ -42,7 +42,7 @@ const ctx = {
   },
   instalado: navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches,
   versao: VERSAO_APP,
-  ui: { mesLancamentos: null },
+  ui: { mesLancamentos: null, mesDiario: null },
   /** Aplica a mudança, salva e redesenha. Devolve true se salvou. */
   alterar(mudanca) {
     mudanca(estado.dados);

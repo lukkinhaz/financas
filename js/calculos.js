@@ -1,7 +1,7 @@
 // Regras de cálculo puras: movimentos, saldo, previsão e limites.
 // Não acessa tela nem armazenamento. Valores em centavos; datas 'AAAA-MM-DD'; meses 'AAAA-MM'.
 
-import { mesDe, somarMeses, dataNoMes, inicioDoMes, fimDoMes } from './datas.js';
+import { mesDe, somarMeses, dataNoMes, inicioDoMes, fimDoMes, ultimoDia } from './datas.js';
 
 const SEM_INICIO = '0000-01-01';
 
@@ -92,6 +92,44 @@ export function previsao(dados, mesInicial, qtd = 12) {
     const movs = de <= fim ? movimentos(dados, de, fim) : [];
     return { mes, ...totais(movs), saldoFim: saldoEm(dados, fim), movimentos: movs };
   });
+}
+
+/**
+ * Saldo no fim de cada dia do mês, com as entradas e saídas do dia.
+ * Dias antes da data do saldo inicial ficam com saldo null (não há como calcular).
+ */
+export function saldoDiario(dados, mes) {
+  const corte = dados.saldoInicial?.data ?? SEM_INICIO;
+  const porDia = new Map();
+  for (const m of movimentos(dados, inicioDoMes(mes), fimDoMes(mes))) {
+    const dia = porDia.get(m.data) ?? { entradas: 0, saidas: 0 };
+    if (m.tipo === 'entrada') dia.entradas += m.valor;
+    else dia.saidas += m.valor;
+    porDia.set(m.data, dia);
+  }
+
+  const dias = [];
+  let saldo = null;
+  for (let d = 1; d <= ultimoDia(mes); d++) {
+    const data = dataNoMes(mes, d);
+    const { entradas, saidas } = porDia.get(data) ?? { entradas: 0, saidas: 0 };
+    if (data < corte) {
+      dias.push({ data, saldo: null, entradas, saidas });
+      continue;
+    }
+    saldo = saldo === null ? saldoEm(dados, data) : saldo + entradas - saidas;
+    dias.push({ data, saldo, entradas, saidas });
+  }
+  return dias;
+}
+
+/** O primeiro dia com o menor saldo (ignora dias sem saldo), ou null. */
+export function menorDia(dias) {
+  let menor = null;
+  for (const dia of dias) {
+    if (dia.saldo !== null && (menor === null || dia.saldo < menor.saldo)) menor = dia;
+  }
+  return menor;
 }
 
 /** 'ok' abaixo de 80%, 'alerta' de 80% a 100%, 'estourado' acima de 100%. */

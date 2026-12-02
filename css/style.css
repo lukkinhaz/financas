@@ -242,6 +242,22 @@ h1, h2, h3, p { margin: 0; }
 .grafico .linha-zero { stroke: var(--texto-suave); stroke-width: 1; opacity: 0.5; }
 .grafico .rotulo-grafico { fill: var(--texto-suave); font-size: 10px; }
 
+.cartao .nav-mes { margin-bottom: 8px; }
+.cartao .nav-mes h2 { margin: 0; font-size: 17px; }
+.cartao .nav-mes .botao-icone { width: 40px; height: 40px; font-size: 22px; background: var(--superficie-2); box-shadow: none; }
+
+.grafico-diario { touch-action: pan-y; margin-top: 8px; }
+.grafico .area-saldo { fill: var(--primaria); opacity: 0.12; }
+.grafico .linha-saldo { fill: none; stroke: var(--primaria); stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
+.grafico .linha-hoje { stroke: var(--texto-suave); stroke-width: 1; stroke-dasharray: 3 3; }
+.grafico .ponto-menor { fill: var(--primaria); stroke: var(--superficie); stroke-width: 2; }
+.grafico .ponto-menor.ponto-negativo { fill: var(--perigo); }
+.grafico .marcador-linha { stroke: var(--texto); stroke-width: 1; opacity: 0.35; }
+.grafico .marcador-ponto { fill: var(--superficie); stroke: var(--primaria); stroke-width: 2.5; }
+.folha-corpo .grafico .ponto-menor { stroke: var(--superficie-2); }
+.leitura { font-size: 14px; min-height: 22px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.dica-leitura { color: var(--texto-suave); font-size: 13px; }
+
 /* ---------- ajustes ---------- */
 
 .secao { display: flex; flex-direction: column; gap: 8px; }
