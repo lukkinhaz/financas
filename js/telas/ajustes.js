@@ -1,0 +1,109 @@
+// Tela Ajustes: saldo inicial, contas fixas, categorias, cartão, backup, instalação e versão.
+
+import { h, confirmar, mensagem } from '../ui.js';
+import { lerBackup } from '../dados.js';
+import { hojeLocal } from '../datas.js';
+import { formatarMoeda, formatarData, formatarMes } from '../formato.js';
+import { fazerBackup, escolherArquivoTexto } from '../backup.js';
+import {
+  abrirFormSaldoInicial, abrirFormFixa, abrirFormCategoria, abrirFormCartao,
+} from './formularios.js';
+import { nomeCategoria, valorComSinal } from './comum.js';
+
+function linha(titulo, subtitulo, valor, onclick, classeValor = '') {
+  return h('li', {},
+    h('button', { type: 'button', class: 'item', onclick },
+      h('span', { class: 'item-texto' },
+        h('span', { class: 'item-titulo' }, titulo),
+        subtitulo ? h('span', { class: 'item-sub' }, subtitulo) : null),
+      valor != null ? h('span', { class: `valor ${classeValor}` }, valor) : null,
+      h('span', { class: 'seta', 'aria-hidden': 'true' }, '›')));
+}
+
+function botaoAdicionar(texto, onclick) {
+  return h('button', { type: 'button', class: 'botao-adicionar', onclick }, `+ ${texto}`);
+}
+
+function secao(titulo, ...conteudo) {
+  return h('section', { class: 'secao' }, h('h2', {}, titulo), conteudo);
+}
+
+function quando(iso) {
+  const d = new Date(iso);
+  const hora = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return `${formatarData(hojeLocal(d))} às ${hora}`;
+}
+
+async function importar(ctx) {
+  const texto = await escolherArquivoTexto();
+  if (texto == null) return;
+  const r = lerBackup(texto);
+  if (!r.ok) {
+    await mensagem('Não foi possível importar', `${r.erro} Nada foi alterado.`);
+    return;
+  }
+  const { lancamentos, comprasCartao, fixas, categorias } = r.resumo;
+  const qtd = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+  const ok = await confirmar(
+    `O backup tem ${qtd(lancamentos, 'lançamento', 'lançamentos')}, `
+    + `${qtd(comprasCartao, 'compra no cartão', 'compras no cartão')}, ${qtd(fixas, 'conta fixa', 'contas fixas')} `
+    + `e ${qtd(categorias, 'categoria', 'categorias')}. Substituir todos os dados atuais por ele?`,
+    'Substituir',
+  );
+  if (ok) ctx.substituirDados(r.dados);
+}
+
+export function telaAjustes(ctx) {
+  const { dados } = ctx;
+  const saldo = dados.saldoInicial;
+  const categorias = (tipo) => dados.categorias.filter((c) => c.tipo === tipo);
+
+  return h('div', { class: 'tela' },
+    secao('Saldo inicial',
+      h('ul', { class: 'lista cartao' },
+        linha(saldo ? formatarMoeda(saldo.valor) : 'Não definido',
+          saldo ? `no início de ${formatarData(saldo.data)}` : 'Toque para informar quanto você tem',
+          null, () => abrirFormSaldoInicial(ctx)))),
+
+    secao('Contas fixas e salário',
+      dados.fixas.length
+        ? h('ul', { class: 'lista cartao' }, dados.fixas.map((f) => linha(
+          f.descricao,
+          `dia ${f.dia} · ${nomeCategoria(dados, f.categoriaId)}${f.fim ? ` · até ${formatarMes(f.fim)}` : ''}`,
+          valorComSinal(f.tipo, f.valor), () => abrirFormFixa(ctx, f.id), f.tipo)))
+        : h('p', { class: 'dica' }, 'Cadastre aluguel, salário, assinaturas e o que se repete todo mês.'),
+      botaoAdicionar('Adicionar conta fixa', () => abrirFormFixa(ctx))),
+
+    secao('Categorias de gasto',
+      h('ul', { class: 'lista cartao' }, categorias('gasto').map((c) => linha(
+        c.nome, c.limite ? `limite ${formatarMoeda(c.limite)} por mês` : 'sem limite',
+        null, () => abrirFormCategoria(ctx, 'gasto', c.id)))),
+      botaoAdicionar('Nova categoria de gasto', () => abrirFormCategoria(ctx, 'gasto'))),
+
+    secao('Categorias de entrada',
+      h('ul', { class: 'lista cartao' }, categorias('entrada').map((c) => linha(
+        c.nome, null, null, () => abrirFormCategoria(ctx, 'entrada', c.id)))),
+      botaoAdicionar('Nova categoria de entrada', () => abrirFormCategoria(ctx, 'entrada'))),
+
+    secao('Cartão de crédito',
+      h('ul', { class: 'lista cartao' },
+        linha('Vencimento', `dia ${dados.cartao.diaVencimento} de cada mês`, null, () => abrirFormCartao(ctx)))),
+
+    secao('Backup',
+      h('div', { class: 'cartao' },
+        h('p', {}, dados.ultimoBackup ? `Último backup: ${quando(dados.ultimoBackup)}` : 'Nenhum backup feito ainda.'),
+        h('p', { class: 'dica' },
+          'Seus dados ficam só neste aparelho. Se o app for apagado ou o iPhone trocado, só o backup recupera.'),
+        h('div', { class: 'acoes' },
+          h('button', { type: 'button', class: 'botao secundario', onclick: () => importar(ctx) }, 'Importar'),
+          h('button', { type: 'button', class: 'botao primario', onclick: () => fazerBackup(ctx) }, 'Exportar')))),
+
+    secao('Como instalar no iPhone',
+      h('ol', { class: 'cartao passos' },
+        h('li', {}, 'Abra o endereço do app no Safari.'),
+        h('li', {}, 'Toque em Compartilhar (o quadrado com a seta para cima).'),
+        h('li', {}, 'Escolha "Adicionar à Tela de Início" e confirme.'),
+        h('li', {}, 'Abra sempre pelo ícone. O que for lançado no Safari fica separado do app instalado.'))),
+
+    h('p', { class: 'rodape' }, `Minhas Finanças · versão ${ctx.versao}`));
+}

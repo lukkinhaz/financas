@@ -1,0 +1,48 @@
+// Service worker: guarda os arquivos do app para funcionar sem internet.
+// Ao mudar qualquer arquivo do app, aumente a versão aqui E em js/app.js (VERSAO_APP).
+
+const CACHE = 'financas-1.0.0';
+
+const ARQUIVOS = [
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './css/style.css',
+  './js/app.js',
+  './js/backup.js',
+  './js/calculos.js',
+  './js/dados.js',
+  './js/datas.js',
+  './js/formato.js',
+  './js/ui.js',
+  './js/telas/ajustes.js',
+  './js/telas/comum.js',
+  './js/telas/formularios.js',
+  './js/telas/inicio.js',
+  './js/telas/lancamentos.js',
+  './js/telas/previsao.js',
+  './icons/icon-180.png',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+];
+
+self.addEventListener('install', (evento) => {
+  evento.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ARQUIVOS)));
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (evento) => {
+  evento.waitUntil(
+    caches.keys()
+      .then((nomes) => Promise.all(nomes.filter((n) => n !== CACHE).map((n) => caches.delete(n))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('fetch', (evento) => {
+  if (evento.request.method !== 'GET') return;
+  evento.respondWith(
+    caches.match(evento.request, { ignoreSearch: true })
+      .then((resposta) => resposta || fetch(evento.request)),
+  );
+});

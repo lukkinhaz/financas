@@ -1,0 +1,125 @@
+// Inicialização: estado, abas, avisos gerais e salvamento.
+
+import { carregar, salvar } from './dados.js';
+import { hojeLocal } from './datas.js';
+import { telaInicio } from './telas/inicio.js';
+import { telaLancamentos } from './telas/lancamentos.js';
+import { telaPrevisao } from './telas/previsao.js';
+import { telaAjustes } from './telas/ajustes.js';
+import { abrirFormLancamento } from './telas/formularios.js';
+import { faixa, botaoLink } from './telas/comum.js';
+
+const VERSAO_APP = '1.0.0';
+
+const TELAS = {
+  inicio: { titulo: 'Início', render: telaInicio },
+  lancamentos: { titulo: 'Lançamentos', render: telaLancamentos },
+  previsao: { titulo: 'Previsão', render: telaPrevisao },
+  ajustes: { titulo: 'Ajustes', render: telaAjustes },
+};
+
+let storage = null;
+try {
+  storage = window.localStorage;
+} catch {
+  storage = null;
+}
+
+const inicial = carregar(storage);
+const estado = {
+  dados: inicial.dados,
+  aba: 'inicio',
+  avisoCarregar: inicial.aviso,
+  erroSalvar: false,
+};
+
+const ctx = {
+  get dados() {
+    return estado.dados;
+  },
+  get hoje() {
+    return hojeLocal();
+  },
+  instalado: navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches,
+  versao: VERSAO_APP,
+  ui: { mesLancamentos: null },
+  /** Aplica a mudança, salva e redesenha. Devolve true se salvou. */
+  alterar(mudanca) {
+    mudanca(estado.dados);
+    const ok = salvar(storage, estado.dados);
+    estado.erroSalvar = !ok;
+    redesenhar();
+    return ok;
+  },
+  substituirDados(novos) {
+    estado.dados = novos;
+    return ctx.alterar(() => {});
+  },
+  redesenhar,
+  irPara(aba) {
+    estado.aba = aba;
+    redesenhar();
+    window.scrollTo(0, 0);
+  },
+};
+
+function avisosGerais() {
+  const lista = [];
+  if (estado.erroSalvar) {
+    lista.push(faixa('erro', 'Não foi possível salvar. Exporte um backup agora.',
+      botaoLink('Ir para o backup', () => ctx.irPara('ajustes'))));
+  }
+  if (estado.avisoCarregar === 'corrompido') {
+    lista.push(faixa('erro',
+      'Os dados salvos estavam danificados. Uma cópia foi guardada e o app começou vazio. '
+      + 'Se você tiver um backup, importe em Ajustes.',
+      botaoLink('Entendi', () => {
+        estado.avisoCarregar = null;
+        redesenhar();
+      })));
+  }
+  if (estado.avisoCarregar === 'indisponivel') {
+    lista.push(faixa('erro',
+      'Este navegador não está deixando o app guardar dados (modo privado?). Nada do que for lançado será salvo.'));
+  }
+  return lista;
+}
+
+function redesenhar() {
+  const tela = TELAS[estado.aba];
+  document.getElementById('titulo').textContent = tela.titulo;
+  document.getElementById('avisos').replaceChildren(...avisosGerais());
+  document.getElementById('conteudo').replaceChildren(tela.render(ctx));
+  for (const botao of document.querySelectorAll('.abas button')) {
+    const ativa = botao.dataset.aba === estado.aba;
+    botao.classList.toggle('ativa', ativa);
+    if (ativa) botao.setAttribute('aria-current', 'page');
+    else botao.removeAttribute('aria-current');
+  }
+}
+
+for (const botao of document.querySelectorAll('.abas button')) {
+  botao.addEventListener('click', () => ctx.irPara(botao.dataset.aba));
+}
+document.getElementById('botao-novo').addEventListener('click', () => abrirFormLancamento(ctx));
+
+// Tocar fora da folha fecha a folha.
+const folha = document.getElementById('folha');
+folha.addEventListener('click', (evento) => {
+  if (evento.target === folha) folha.close();
+});
+
+// Ao voltar para o app (pode ter virado o dia), atualiza a tela.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') redesenhar();
+});
+
+// Pede ao navegador para não apagar os dados por falta de espaço.
+navigator.storage?.persist?.().catch(() => {});
+
+// Guarda os arquivos do app para funcionar sem internet.
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+
+redesenhar();
