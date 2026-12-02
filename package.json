@@ -1,0 +1,10 @@
+{
+  "name": "financas",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "App pessoal de finanças (PWA) para iPhone",
+  "scripts": {
+    "test": "node --test"
+  }
+}
