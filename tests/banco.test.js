@@ -5,7 +5,7 @@ import {
   sugerirCategoria, prepararImportacao, aplicarImportacao, buscarDesde, transacaoValida,
   normalizarDescricao, mesFaturaDe, semMarcaDeParcela, pontuacao, acharDuplicados, juntarPar,
   marcarDiferentes, naoConfirmados, atualizarCartoes, atualizarContas, comparacaoSaldo, acertarSaldo,
-  acertarTudo, parcelasEmAberto, recomecarPeloBanco,
+  acertarTudo, parcelasEmAberto, recomecarPeloBanco, saldoIgualAoBanco,
 } from '../js/banco.js';
 
 let seq = 0;
@@ -518,4 +518,15 @@ test('recomeçar só com o banco: apaga tudo que estava, traz o banco e o saldo 
   const r2 = recomecarPeloBanco(sem, resposta, '2026-12-09', agora, novoId);
   assert.deepEqual([r2.fixasApagadas, sem.fixas.length], [1, 0], 'por padrão apaga as fixas também');
   assert.equal(saldoEm(sem, '2026-12-09'), 7068);
+});
+
+test('depois de buscar, o saldo de hoje fica igual ao do banco sem precisar tocar em nada', async () => {
+  const { saldoEm } = await import('../js/calculos.js');
+  const d = dadosPadrao();
+  d.lancamentos.push({ id: 'l', tipo: 'gasto', valor: 5000, data: '2026-12-05', categoriaId: 'mercado', descricao: 'Mercado' });
+  assert.equal(saldoIgualAoBanco(d, '2026-12-09'), false, 'sem saldo do banco não mexe');
+  atualizarContas(d, [{ nome: 'Conta', saldo: 7068 }], new Date(2026, 11, 9, 10, 0).toISOString());
+  assert.equal(saldoIgualAoBanco(d, '2026-12-09'), true);
+  assert.equal(saldoEm(d, '2026-12-09'), 7068);
+  assert.equal(saldoIgualAoBanco(d, '2026-12-09'), false, 'já está igual');
 });

@@ -148,6 +148,9 @@ export function telaCartao(ctx) {
         h('p', { class: 'rotulo' }, doBanco?.pagaEm
           ? `paga em ${formatarData(doBanco.pagaEm)} · vencia em ${formatarData(vencimento)}`
           : `${venceu ? 'venceu' : 'vence'} em ${formatarData(vencimento)}`),
+        mes === proxima && dados.banco?.cartoesEm
+          ? h('p', { class: 'fonte-limite' }, 'Fatura aberta: o banco manda as compras com até 1 dia de atraso, então pode faltar compra recente.')
+          : null,
         doBanco && doBanco.valor !== fatura.total
           ? h('p', { class: 'fonte-limite' }, `fatura fechada no banco: ${formatarMoeda(doBanco.valor)}`)
           : null),

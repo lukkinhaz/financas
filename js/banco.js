@@ -701,3 +701,14 @@ export function recomecarPeloBanco(dados, resposta, hoje, agoraIso, gerarId, { m
   }
   return { apagados, seus, trazidos: novos, fixasApagadas, saldoBanco: comparacao?.banco ?? null };
 }
+
+/**
+ * Deixa o saldo de hoje igual ao do banco, se a última busca (de hoje) trouxe o saldo da conta.
+ * Chamado sempre depois de salvar uma busca: o saldo do app nunca fica diferente do banco. Devolve true se mudou.
+ */
+export function saldoIgualAoBanco(dados, hoje) {
+  const c = comparacaoSaldo(dados, hoje);
+  if (!c || c.diferenca === 0) return false;
+  acertarSaldo(dados, c.banco, hoje);
+  return true;
+}

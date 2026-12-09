@@ -6,7 +6,7 @@ import { saldoEm } from '../calculos.js';
 import { formatarMoeda, formatarData, formatarMes } from '../formato.js';
 import {
   prepararImportacao, aplicarImportacao, buscarDesde, mesFaturaDe, atualizarCartoes, atualizarContas, acharDuplicados, juntarPar,
-  marcarDiferentes, naoConfirmados, acertarTudo, recomecarPeloBanco,
+  marcarDiferentes, naoConfirmados, acertarTudo, recomecarPeloBanco, saldoIgualAoBanco,
 } from '../banco.js';
 import {
   lerConexao, salvarConexao, chamarServidor, enderecoValido, codigoValido,
@@ -231,6 +231,7 @@ function telaRevisao(ctx, corpo, folha, lista, avisos, desde) {
     let resultado = { novos: 0, confirmados: 0 };
     ctx.alterar((d) => {
       resultado = aplicarImportacao(d, lista, gerarId, new Date().toISOString());
+      saldoIgualAoBanco(d, ctx.hoje);
     });
     folha.fechar();
     await mensagem('Pronto', `${capitalizar(textoResultado(resultado))}. Os descartados não aparecem de novo nas próximas buscas.`);
@@ -285,6 +286,7 @@ export async function buscarDoBanco(ctx) {
   if (!lista.some((x) => !x.atualiza)) {
     ctx.alterar((d) => {
       aplicarImportacao(d, lista, gerarId, agora);
+      saldoIgualAoBanco(d, ctx.hoje);
     });
     trocar(corpo,
       avisos.map((a) => faixa('alerta', a)),
