@@ -112,7 +112,10 @@ function itemCompra(ctx, m) {
 export function telaCartao(ctx) {
   const { dados, hoje } = ctx;
   const dia = dados.cartao.diaVencimento;
-  const proxima = proximoVencimento(hoje, dia);
+  // Fatura atual = a que ainda está aberta. Se o banco já mostrou a do próximo vencimento como fechada
+  // (ex.: fechou dia 3 e vence dia 10), a atual é a seguinte.
+  const vence = proximoVencimento(hoje, dia);
+  const proxima = faturaDoBanco(dados, vence) ? somarMeses(vence, 1) : vence;
   const mes = ctx.ui.mesFatura ?? proxima;
   const fatura = faturaDoMes(dados, mes);
   const doBanco = faturaDoBanco(dados, mes);
@@ -125,7 +128,7 @@ export function telaCartao(ctx) {
 
   const opcoes = [
     [somarMeses(proxima, -1), 'Anterior'],
-    [proxima, 'Próxima'],
+    [proxima, 'Atual'],
     [somarMeses(proxima, 1), 'Seguinte'],
   ];
 
