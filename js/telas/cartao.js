@@ -21,6 +21,14 @@ function limiteDoBanco(dados) {
   return { usado: c.limite - c.disponivel, limite: c.limite, disponivel: c.disponivel, nome: c.nome, em: dados.banco.cartoesEm };
 }
 
+/** Total da fatura fechada desse mês como o banco informou (um cartão só), ou null. */
+function faturaDoBanco(dados, mes) {
+  const cartoes = dados.banco?.cartoes ?? [];
+  if (cartoes.length !== 1) return null;
+  const f = (cartoes[0].faturas ?? []).find((x) => x.mes === mes);
+  return f ? { valor: f.total, pagaEm: f.pagaEm ?? null, em: dados.banco.cartoesEm } : null;
+}
+
 function quandoCurto(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
@@ -96,7 +104,8 @@ function itemCompra(ctx, m) {
         m.totalParcelas > 1
           ? h('span', { class: 'chip laranja' }, `${m.parcela}/${m.totalParcelas}`)
           : h('span', { class: 'chip' }, 'à vista')),
-      h('span', { class: 'item-sub' }, compra ? `comprado em ${formatarData(compra.dataCompra)}` : '')),
+      h('span', { class: 'item-sub' }, compra
+        ? `comprado em ${formatarData(compra.dataCompra)}${compra.pendente ? ' · pendente no banco' : ''}` : '')),
     h('span', { class: 'valor' }, formatarMoeda(m.valor))));
 }
 
@@ -106,6 +115,7 @@ export function telaCartao(ctx) {
   const proxima = proximoVencimento(hoje, dia);
   const mes = ctx.ui.mesFatura ?? proxima;
   const fatura = faturaDoMes(dados, mes);
+  const doBanco = faturaDoBanco(dados, mes);
   const vencimento = dataNoMes(mes, dia);
   const venceu = vencimento < hoje;
   const ir = (m) => {
@@ -129,9 +139,15 @@ export function telaCartao(ctx) {
     h('section', { class: 'cartao fatura' },
       h('div', {},
         h('p', { class: 'rotulo' }, `Fatura de ${nomeMes(mes)} `,
-          venceu ? h('span', { class: 'chip' }, 'JÁ VENCEU') : h('span', { class: 'chip laranja' }, 'A PAGAR')),
+          doBanco?.pagaEm ? h('span', { class: 'chip' }, 'PAGA')
+            : venceu ? h('span', { class: 'chip' }, 'JÁ VENCEU') : h('span', { class: 'chip laranja' }, 'A PAGAR')),
         h('p', { class: 'total-fatura' }, formatarMoeda(fatura.total)),
-        h('p', { class: 'rotulo' }, `${venceu ? 'venceu' : 'vence'} em ${formatarData(vencimento)}`)),
+        h('p', { class: 'rotulo' }, doBanco?.pagaEm
+          ? `paga em ${formatarData(doBanco.pagaEm)} · vencia em ${formatarData(vencimento)}`
+          : `${venceu ? 'venceu' : 'vence'} em ${formatarData(vencimento)}`),
+        doBanco && doBanco.valor !== fatura.total
+          ? h('p', { class: 'fonte-limite' }, `fatura fechada no banco: ${formatarMoeda(doBanco.valor)}`)
+          : null),
       barrasComprometido(ctx, proxima, mes)),
     tituloSecao('Compras nesta fatura',
       h('span', { class: 'dica', style: 'margin:0' }, `${fatura.itens.length} ${fatura.itens.length === 1 ? 'item' : 'itens'}`)),

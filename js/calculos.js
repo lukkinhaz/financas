@@ -14,6 +14,22 @@ export function valorParcelas(total, n) {
   return Array.from({ length: n }, (_, i) => (i < n - 1 ? parcela : total - parcela * (n - 1)));
 }
 
+/**
+ * Faturas do cartão que o banco mostrou pagas antes do vencimento, no mesmo mês: mês → data do pagamento.
+ * As parcelas dessas faturas saem da conta no dia do pagamento, não no vencimento. Só com um cartão.
+ */
+function pagasAntes(dados) {
+  const mapa = new Map();
+  const cartoes = dados.banco?.cartoes ?? [];
+  if (cartoes.length !== 1) return mapa;
+  for (const f of cartoes[0].faturas ?? []) {
+    if (f.pagaEm && f.pagaEm.slice(0, 7) === f.mes && f.pagaEm < dataNoMes(f.mes, dados.cartao.diaVencimento)) {
+      mapa.set(f.mes, f.pagaEm);
+    }
+  }
+  return mapa;
+}
+
 /** Dia do mês em que as parcelas da compra vencem: o do cartão, ou o da própria compra fora do cartão. */
 export function diaDaCompra(dados, compra) {
   return compra.forma === 'outro' ? compra.dia : dados.cartao.diaVencimento;
@@ -74,10 +90,13 @@ export function movimentos(dados, de = SEM_INICIO, ate) {
     }
   }
 
+  const pagas = pagasAntes(dados);
   for (const c of dados.comprasCartao) {
     const dia = diaDaCompra(dados, c);
+    const noCartao = (c.forma ?? 'cartao') === 'cartao';
     valorParcelas(c.valorTotal, c.parcelas).forEach((valor, i) => {
-      const data = dataNoMes(somarMeses(c.primeiraParcela, i), dia);
+      const mesParcela = somarMeses(c.primeiraParcela, i);
+      const data = (noCartao && pagas.get(mesParcela)) || dataNoMes(mesParcela, dia);
       if (!dentro(data)) return;
       lista.push({
         data, tipo: 'gasto', valor, categoriaId: c.categoriaId, descricao: c.descricao,

@@ -11,7 +11,7 @@ import { telaCartao } from './telas/cartao.js';
 import { abrirFormLancamento } from './telas/formularios.js';
 import { faixa, botaoLink, capitalizar } from './telas/comum.js';
 
-const VERSAO_APP = '1.4.0';
+const VERSAO_APP = '1.4.1';
 
 const TELAS = {
   inicio: {
@@ -134,17 +134,49 @@ folha.addEventListener('click', (evento) => {
   if (evento.target === folha) folha.close();
 });
 
-// Ao voltar para o app (pode ter virado o dia), atualiza a tela.
+// Guarda os arquivos do app para funcionar sem internet, e procura versão nova.
+let registro = null;
+function procurarAtualizacao() {
+  registro?.update().catch(() => {});
+}
+
+// Ao voltar para o app (pode ter virado o dia), atualiza a tela e procura versão nova.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') redesenhar();
+  if (document.visibilityState !== 'visible') return;
+  redesenhar();
+  procurarAtualizacao();
 });
 
 // Pede ao navegador para não apagar os dados por falta de espaço.
 navigator.storage?.persist?.().catch(() => {});
 
-// Guarda os arquivos do app para funcionar sem internet.
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  // Quando a versão nova assume, recarrega a página para mostrá-la. Se houver uma folha aberta
+  // (formulário no meio), espera ela fechar para não perder o que está sendo digitado.
+  const jaTinhaVersao = Boolean(navigator.serviceWorker.controller);
+  let recarregou = false;
+  const recarregar = () => {
+    if (recarregou) return;
+    recarregou = true;
+    window.location.reload();
+  };
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!jaTinhaVersao) return;
+    if (folha.open) folha.addEventListener('close', recarregar, { once: true });
+    else recarregar();
+  });
+  // updateViaCache 'none': ao procurar versão nova, sempre pergunta ao site (sem cache do navegador).
+  // Registra depois que a página terminou de carregar (no meio do carregamento o registro pode ser abortado).
+  const registrar = () => {
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+      .then((r) => {
+        registro = r;
+        procurarAtualizacao();
+      })
+      .catch(() => {});
+  };
+  if (document.readyState === 'complete') registrar();
+  else window.addEventListener('load', registrar, { once: true });
 }
 
 redesenhar();

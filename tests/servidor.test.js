@@ -2,12 +2,13 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  dataLocal, converterTransacao, regraFatura, mesPelaRegra, mesesDasFaturas, avisoDoItem, resumoDoCartao,
+  dataLocal, converterTransacao, regraFatura, mesPelaRegra, mesesDasFaturas, avisoDoItem, resumoDoCartao, resumoDaConta,
+  inferirRegra, completarFaturas, totaisDasFaturas, marcarPagas,
 } from '../servidor/pluggy.js';
 import worker, { esquecerChave, Tentativas } from '../servidor/worker.js';
 import { transacaoValida } from '../js/banco.js';
 
-const BANCO = { id: 'acc-1', type: 'BANK', subtype: 'CHECKING_ACCOUNT', name: 'Conta Corrente' };
+const BANCO = { id: 'acc-1', type: 'BANK', subtype: 'CHECKING_ACCOUNT', name: 'Conta Corrente', balance: 70.68 };
 const CARTAO = {
   id: 'acc-2', type: 'CREDIT', subtype: 'CREDIT_CARD', name: 'Cartão Black',
   balance: 469.99,
@@ -81,6 +82,9 @@ test('limite do cartão em centavos, como o banco informa', () => {
   assert.deepEqual(resumoDoCartao(CARTAO),
     { nome: 'Cartão Black', limite: 500000, disponivel: 321055, fatura: 46999, vencimento: '2026-12-10' });
   assert.equal(resumoDoCartao(BANCO), null);
+  assert.equal(resumoDaConta(CARTAO), null);
+  assert.equal(resumoDaConta({ type: 'BANK', name: 'Conta' }), null, 'sem saldo');
+  assert.deepEqual(resumoDaConta({ type: 'BANK', name: 'Conta', balance: -33.82 }), { nome: 'Conta', saldo: -3382 });
   assert.equal(resumoDoCartao({ type: 'CREDIT', creditData: {} }), null);
 });
 
@@ -214,6 +218,7 @@ test('worker: /transacoes junta conta (com paginação) e cartão no formato do 
   assert.equal(corpo.transacoes[2].cartao.mesFatura, '2026-12', 'compra dia 2, fecha dia 3, vence dia 10');
   assert.ok(chamadas.some((c) => c.includes('after=cursor-2')));
   assert.deepEqual(corpo.cartoes.map((c) => [c.limite, c.disponivel]), [[500000, 321055]]);
+  assert.deepEqual(corpo.contas, [{ nome: 'Conta Corrente', saldo: 7068 }]);
   assert.ok(chamadas.some((c) => c.includes('dateFrom=2026-12-01')));
 });
 
@@ -224,4 +229,37 @@ test('worker: data inválida dá 400; chaves erradas da Pluggy dão mensagem cla
   }), { ...ENV, PLUGGY_CLIENT_SECRET: 'errado' });
   assert.equal(r.status, 502);
   assert.match((await r.json()).erro, /chaves da Pluggy/);
+});
+
+test('descobre o fechamento do cartão pelas faturas e completa as compras sem fatura', () => {
+  // Cartão que fecha dia 3 e vence dia 10 (mesmo mês): compra do dia 3 já vai para a fatura seguinte.
+  const t = (data, mesFatura, pendente = false) => ({ data, pendente, cartao: { mesFatura } });
+  const vistas = [t('2026-10-03', '2026-11'), t('2026-10-08', '2026-11'), t('2026-10-10', '2026-11'), t('2026-11-03', '2026-12')];
+  const regra = inferirRegra(vistas, '2026-12-10');
+  assert.deepEqual(regra, { diaFechamento: 3, deslocamento: 0 });
+  assert.deepEqual(inferirRegra([], '2026-12-10'), { diaFechamento: 3, deslocamento: 0 }, 'sem dados: 7 dias antes do vencimento');
+  assert.equal(inferirRegra([], null), null);
+
+  const novas = [t('2026-12-03', null, true), t('2026-11-06', null, true), t('2026-12-02', null), t('2026-11-20', '2026-12')];
+  completarFaturas(novas, regra, '2026-12-09');
+  assert.deepEqual(novas.map((x) => x.cartao.mesFatura), ['2027-01', '2027-01', '2026-12', '2026-12'],
+    'pendente vai no mínimo para a fatura aberta; confirmada usa a regra; a que já tinha fica');
+});
+
+test('totais das faturas fechadas: mês do vencimento, centavos, mais recentes primeiro', () => {
+  assert.deepEqual(totaisDasFaturas([
+    { id: 'a', dueDate: '2026-11-10T03:00:00.000Z', totalAmount: 259.18 },
+    { id: 'b', dueDate: '2026-12-10T03:00:00.000Z', totalAmount: 187.16 },
+    { id: 'c', dueDate: null, totalAmount: 1 },
+  ]), [{ mes: '2026-12', total: 18716, vencimento: '2026-12-10' }, { mes: '2026-11', total: 25918, vencimento: '2026-11-10' }]);
+});
+
+test('fatura fechada paga antes do vencimento ganha a data do pagamento', () => {
+  const faturas = [{ mes: '2026-12', total: 18716, vencimento: '2026-12-10' }, { mes: '2026-11', total: 43566, vencimento: '2026-11-10' }];
+  marcarPagas(faturas, [
+    { conta: 'cartao', tipo: 'entrada', valor: 18716, data: '2026-12-04' },
+    { conta: 'cartao', tipo: 'entrada', valor: 10000, data: '2026-11-06' },
+  ]);
+  assert.equal(faturas[0].pagaEm, '2026-12-04');
+  assert.equal(faturas[1].pagaEm, undefined, 'valor diferente não conta como pagamento');
 });

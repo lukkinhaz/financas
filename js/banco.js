@@ -8,7 +8,7 @@
 // Nada aqui acessa rede, tela ou armazenamento.
 
 import { somarMeses, somarDias, dataValida, mesValido, mesDe } from './datas.js';
-import { proximoVencimento } from './calculos.js';
+import { proximoVencimento, saldoEm, movimentos } from './calculos.js';
 
 export { MAX_IDS_BANCO as MAX_IDS_GUARDADOS } from './dados.js';
 import { MAX_IDS_BANCO } from './dados.js';
@@ -191,10 +191,34 @@ function lancamentoParecido(dados, t, usados) {
   return melhor;
 }
 
-/** Por que a transação fica fora (ou null). Pendentes, fatura, crédito no cartão e transferências. */
+/**
+ * Compra no cartão ainda pendente (fatura em aberto): entra mesmo assim, marcada `pendente`, para a fatura
+ * ficar certa. Quando o banco confirmar, a compra é atualizada sem duplicar.
+ */
+const compraPendente = (t) => Boolean(t.pendente) && t.conta === 'cartao' && t.tipo === 'gasto';
+
+/** Compras do cartão que entraram pendentes e ainda esperam a confirmação do banco. */
+function comprasPendentes(dados) {
+  return dados.comprasCartao.filter((c) => c.pendente === true).map((obj) => ({ lista: 'comprasCartao', obj }));
+}
+
+/** A compra pendente (já no app) que essa transação confirmada é. */
+function pendenteParecida(dados, t, usados) {
+  if (t.pendente || t.conta !== 'cartao' || t.tipo !== 'gasto') return null;
+  const ficha = fichaDaTransacao(t);
+  let melhor = null;
+  for (const r of comprasPendentes(dados)) {
+    if (usados.has(r.obj.id)) continue;
+    const p = pontuacao(ficha, fichaDoRegistro(r.lista, r.obj));
+    if (p != null && (!melhor || p < melhor.p)) melhor = { ...r, p };
+  }
+  return melhor;
+}
+
+/** Por que a transação fica fora (ou null). Pendentes (fora do cartão), fatura, crédito no cartão e transferências. */
 export function motivoParaNaoIncluir(dados, t) {
   const texto = textoBusca(t);
-  if (t.pendente) return 'Ainda pendente no banco. Ela aparece de novo quando for confirmada.';
+  if (t.pendente && !compraPendente(t)) return 'Ainda pendente no banco. Ela aparece de novo quando for confirmada.';
   if (t.conta === 'cartao' && t.tipo === 'entrada') return 'Crédito no cartão (pagamento da fatura ou estorno).';
   if (t.conta === 'conta' && contem(texto, FATURA)) return 'Pagamento da fatura: as compras do cartão entram uma a uma.';
   if (contem(texto, ENTRE_CONTAS)) return 'Transferência entre suas contas ou investimento.';
@@ -221,14 +245,22 @@ export function prepararImportacao(dados, transacoes) {
     if (vistos.has(t.id)) continue;
     const idCompra = t.cartao?.totalParcelas > 1 ? t.cartao.idCompra : null;
     if (idCompra && (compras.has(idCompra) || comprasNaLista.has(idCompra))) continue;
-    if (!t.pendente && compraJaExiste(dados, t)) continue;
+    if (compraJaExiste(dados, t)) continue;
     if (idCompra) comprasNaLista.add(idCompra);
     const item = {
-      transacao: t, incluir: true, motivo: motivoParaNaoIncluir(dados, t), pendente: Boolean(t.pendente),
+      transacao: t, incluir: true, motivo: motivoParaNaoIncluir(dados, t),
+      // `pendente` = não dá para importar agora (compra pendente no cartão entra, as outras pendentes não).
+      pendente: Boolean(t.pendente) && !compraPendente(t),
       categoriaId: sugerirCategoria(dados, t),
     };
+    const jaPendente = item.motivo ? null : pendenteParecida(dados, t, usados);
     if (item.motivo) {
       item.incluir = false;
+    } else if (jaPendente) {
+      // Compra que entrou pendente e agora o banco confirmou: só atualiza, sem perguntar.
+      usados.add(jaPendente.obj.id);
+      item.atualiza = jaPendente.obj.id;
+      if (categoriaExiste(dados, jaPendente.obj.categoriaId, t.tipo)) item.categoriaId = jaPendente.obj.categoriaId;
     } else {
       const fixa = contaFixaParecida(dados, t);
       const par = fixa ? null : lancamentoParecido(dados, t, usados);
@@ -283,10 +315,61 @@ function estadoBanco(dados) {
   return {
     importados: b.importados ?? [], compras: b.compras ?? [], diferentes: b.diferentes ?? [],
     ultimaBusca: b.ultimaBusca ?? null, cartoes: b.cartoes ?? [], cartoesEm: b.cartoesEm ?? null,
+    contas: b.contas ?? [], contasEm: b.contasEm ?? null,
   };
 }
 
+/** Guarda o saldo das contas como o banco informou ({ nome, saldo } em centavos). Devolve true se guardou. */
+export function atualizarContas(dados, contas, agoraIso) {
+  const validas = (Array.isArray(contas) ? contas : [])
+    .filter((c) => c && typeof c === 'object' && typeof c.nome === 'string' && Number.isSafeInteger(c.saldo))
+    .slice(0, 5).map((c) => ({ nome: c.nome.slice(0, 60), saldo: c.saldo }));
+  if (!validas.length) return false;
+  dados.banco = { ...estadoBanco(dados), contas: validas, contasEm: agoraIso };
+  return true;
+}
+
+function dataLocalDe(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const dois = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${dois(d.getMonth() + 1)}-${dois(d.getDate())}`;
+}
+
+/**
+ * Saldo no banco × saldo no app, se a última busca foi hoje: { banco, app, diferenca, em } (centavos).
+ * Null se não há saldo do banco de hoje.
+ */
+export function comparacaoSaldo(dados, hoje) {
+  const contas = dados.banco?.contas ?? [];
+  const em = dados.banco?.contasEm;
+  if (!contas.length || !em || dataLocalDe(em) !== hoje) return null;
+  const banco = contas.reduce((s, c) => s + c.saldo, 0);
+  const app = saldoEm(dados, hoje);
+  return { banco, app, diferenca: banco - app, em };
+}
+
+/**
+ * Acerta o saldo do app para ficar igual ao do banco hoje, mexendo só no saldo inicial
+ * (os lançamentos ficam como estão). Sem saldo inicial, ele passa a valer a partir de hoje.
+ */
+export function acertarSaldo(dados, saldoBanco, hoje) {
+  if (dados.saldoInicial) {
+    dados.saldoInicial = { ...dados.saldoInicial, valor: dados.saldoInicial.valor + saldoBanco - saldoEm(dados, hoje) };
+    return;
+  }
+  const deHoje = movimentos(dados, hoje, hoje).reduce((s, m) => s + (m.tipo === 'entrada' ? m.valor : -m.valor), 0);
+  dados.saldoInicial = { valor: saldoBanco - deHoje, data: hoje };
+}
+
 const centavosOuNull = (x) => (Number.isSafeInteger(x) ? x : null);
+
+/** Totais das faturas fechadas ({ mes, total }), só os válidos, até 6. */
+function faturasValidas(lista) {
+  return (Array.isArray(lista) ? lista : [])
+    .filter((f) => f && typeof f === 'object' && mesValido(f.mes) && Number.isSafeInteger(f.total))
+    .slice(0, 6).map((f) => ({ mes: f.mes, total: f.total, ...(dataValida(f.pagaEm) ? { pagaEm: f.pagaEm } : {}) }));
+}
 
 /** Confere um resumo de cartão vindo do servidor. */
 export function cartaoValido(c) {
@@ -303,7 +386,7 @@ export function cartaoValido(c) {
 export function atualizarCartoes(dados, cartoes, agoraIso) {
   const validos = (Array.isArray(cartoes) ? cartoes : []).filter(cartaoValido).slice(0, 5).map((c) => ({
     nome: c.nome.slice(0, 60), limite: centavosOuNull(c.limite), disponivel: centavosOuNull(c.disponivel),
-    fatura: centavosOuNull(c.fatura), vencimento: c.vencimento ?? null,
+    fatura: centavosOuNull(c.fatura), vencimento: c.vencimento ?? null, faturas: faturasValidas(c.faturas),
   }));
   if (!validos.length) return false;
   dados.banco = { ...estadoBanco(dados), cartoes: validos, cartoesEm: agoraIso };
@@ -329,9 +412,23 @@ export function aplicarImportacao(dados, revisadas, gerarId, agoraIso) {
   let confirmados = 0;
   for (const r of revisadas) {
     const t = r.transacao;
-    if (r.pendente || t.pendente) continue;
+    if (r.pendente || (t.pendente && !compraPendente(t))) continue;
+    // Parcelada já é reconhecida pelo id da compra; a marca `pendente` serve para as compras à vista.
+    const parceladaComId = t.cartao?.totalParcelas > 1 && Boolean(t.cartao.idCompra);
+    const pend = compraPendente(t) && !parceladaComId ? { pendente: true } : {};
     ids.push(t.id);
     if (t.cartao?.totalParcelas > 1 && t.cartao.idCompra) idsCompra.push(t.cartao.idCompra);
+    const antigo = r.atualiza ? dados.comprasCartao.find((x) => x.id === r.atualiza) : null;
+    if (antigo) {
+      // Compra pendente confirmada pelo banco: fica a sua descrição e categoria, com os dados do banco.
+      const { obj } = registroDoBanco(dados, t, antigo.categoriaId, antigo.descricao);
+      remover(dados, antigo.id);
+      dados.comprasCartao.push({
+        ...obj, id: antigo.id, descricao: antigo.descricao,
+        ...(antigo.importado ? { importado: true } : {}), ...(antigo.confirmado ? { confirmado: true } : {}),
+      });
+      continue;
+    }
     if (r.fixa && r.incluir) {
       confirmados++;
       continue;
@@ -342,10 +439,10 @@ export function aplicarImportacao(dados, revisadas, gerarId, agoraIso) {
     const { lista, obj } = registroDoBanco(dados, t, r.categoriaId, t.descricao.trim().slice(0, 80));
     if (r.par && r.incluir) {
       remover(dados, r.par.id);
-      dados[lista].push({ ...obj, id: r.par.id, descricao: r.par.descricao?.trim() || obj.descricao, confirmado: true });
+      dados[lista].push({ ...obj, id: r.par.id, descricao: r.par.descricao?.trim() || obj.descricao, confirmado: true, ...pend });
       confirmados++;
     } else {
-      dados[lista].push({ ...obj, id: gerarId(), importado: true });
+      dados[lista].push({ ...obj, id: gerarId(), importado: true, ...pend });
       novos++;
     }
   }

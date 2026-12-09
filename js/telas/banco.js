@@ -4,7 +4,7 @@ import { h, abrirFolha, mensagem, confirmar } from '../ui.js';
 import { gerarId } from '../dados.js';
 import { formatarMoeda, formatarData, formatarMes } from '../formato.js';
 import {
-  prepararImportacao, aplicarImportacao, buscarDesde, mesFaturaDe, atualizarCartoes, acharDuplicados, juntarPar,
+  prepararImportacao, aplicarImportacao, buscarDesde, mesFaturaDe, atualizarCartoes, atualizarContas, acharDuplicados, juntarPar,
   marcarDiferentes, naoConfirmados,
 } from '../banco.js';
 import {
@@ -158,6 +158,7 @@ function itemRevisao(ctx, r, aoMudar) {
   } else if (ehCompra && n > 1) {
     notas.push(`Entra como compra de ${n}× (${formatarMoeda(t.cartao.valorTotal ?? t.valor * n)}); o app cria as ${n} parcelas.`);
   }
+  if (ehCompra && t.pendente) notas.push('Ainda em aberto na fatura. Entra agora e é atualizada quando o banco confirmar.');
   if (r.motivo) notas.push(r.motivo);
 
   const li = h('li', { class: `importar-item${r.incluir ? '' : ' desligado'}${confirma ? ' confirma' : ''}` },
@@ -183,7 +184,7 @@ function contarRevisao(lista) {
   let novos = 0;
   let confirmados = 0;
   for (const r of lista) {
-    if (r.pendente) continue;
+    if (r.pendente || r.atualiza) continue;
     if (r.par || r.fixa) {
       if (r.incluir) confirmados++;
       else novos++;
@@ -207,12 +208,14 @@ function telaRevisao(ctx, corpo, folha, lista, avisos, desde) {
     const c = contarRevisao(lista);
     botao.textContent = c.novos || c.confirmados ? `Salvar (${textoResultado(c)})` : 'Concluir sem importar';
   };
-  const confirmam = lista.filter((r) => r.par || r.fixa);
-  const novos = lista.filter((r) => !r.par && !r.fixa && !r.motivo);
-  const fora = lista.filter((r) => r.motivo);
+  // Compras pendentes que o banco confirmou só são atualizadas: não aparecem na revisão.
+  const visiveis = lista.filter((r) => !r.atualiza);
+  const confirmam = visiveis.filter((r) => r.par || r.fixa);
+  const novos = visiveis.filter((r) => !r.par && !r.fixa && !r.motivo);
+  const fora = visiveis.filter((r) => r.motivo);
 
   botao.addEventListener('click', async () => {
-    const precisam = lista.filter((r) => !r.pendente && !(r.fixa && r.incluir) && (r.incluir || r.par || r.fixa));
+    const precisam = visiveis.filter((r) => !r.pendente && !(r.fixa && r.incluir) && (r.incluir || r.par || r.fixa));
     const semCategoria = precisam.filter((r) => !r.categoriaId).length;
     if (semCategoria) {
       await mensagem('Falta a categoria', `${plural(semCategoria, 'item está', 'itens estão')} sem categoria.`);
@@ -229,7 +232,7 @@ function telaRevisao(ctx, corpo, folha, lista, avisos, desde) {
   trocar(corpo,
     avisos.map((a) => faixa('alerta', a)),
     h('p', { class: 'dica' },
-      `${plural(lista.length, 'movimento novo', 'movimentos novos')} no banco desde ${formatarData(desde)}. `
+      `${plural(visiveis.length, 'movimento novo', 'movimentos novos')} no banco desde ${formatarData(desde)}. `
       + 'O que bate com um lançamento seu confirma o seu, sem duplicar.'),
     secaoLista('Confirmam o que você lançou', confirmam, (r) => itemRevisao(ctx, r, atualizar)),
     secaoLista('Novos no banco', novos, (r) => itemRevisao(ctx, r, atualizar)),
@@ -264,6 +267,7 @@ export async function buscarDoBanco(ctx) {
   const agora = new Date().toISOString();
   ctx.alterar((d) => {
     atualizarCartoes(d, r.corpo.cartoes, agora);
+    atualizarContas(d, r.corpo.contas, agora);
   });
   const transacoes = Array.isArray(r.corpo.transacoes) ? r.corpo.transacoes : [];
   const avisos = (Array.isArray(r.corpo.avisos) ? r.corpo.avisos : [])
@@ -271,9 +275,9 @@ export async function buscarDoBanco(ctx) {
   const desdeReal = typeof r.corpo.desde === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.corpo.desde) ? r.corpo.desde : desde;
   const lista = prepararImportacao(ctx.dados, transacoes);
 
-  if (!lista.length) {
+  if (!lista.some((x) => !x.atualiza)) {
     ctx.alterar((d) => {
-      aplicarImportacao(d, [], gerarId, agora);
+      aplicarImportacao(d, lista, gerarId, agora);
     });
     trocar(corpo,
       avisos.map((a) => faixa('alerta', a)),

@@ -4,7 +4,7 @@ import { dadosPadrao, validarDados } from '../js/dados.js';
 import {
   sugerirCategoria, prepararImportacao, aplicarImportacao, buscarDesde, transacaoValida,
   normalizarDescricao, mesFaturaDe, semMarcaDeParcela, pontuacao, acharDuplicados, juntarPar,
-  marcarDiferentes, naoConfirmados, atualizarCartoes,
+  marcarDiferentes, naoConfirmados, atualizarCartoes, atualizarContas, comparacaoSaldo, acertarSaldo,
 } from '../js/banco.js';
 
 let seq = 0;
@@ -302,11 +302,97 @@ test('validação: dados antigos sem "banco" continuam válidos; banco mal forma
   delete antigo.banco;
   const r = validarDados(antigo);
   assert.ok(r.ok);
-  assert.deepEqual(r.dados.banco, { importados: [], compras: [], diferentes: [], ultimaBusca: null, cartoes: [], cartoesEm: null });
+  assert.deepEqual(r.dados.banco, { importados: [], compras: [], diferentes: [], ultimaBusca: null, cartoes: [], cartoesEm: null, contas: [], contasEm: null });
 
   const ruim = dadosPadrao();
   ruim.banco = { importados: [1], compras: [], ultimaBusca: null };
   assert.equal(validarDados(ruim).ok, false);
   ruim.banco = { importados: [], compras: [], ultimaBusca: 'ontem' };
   assert.equal(validarDados(ruim).ok, false);
+});
+
+test('compra pendente no cartão entra (marcada) e, quando o banco confirma, é atualizada sem duplicar', () => {
+  const d = dadosPadrao();
+  const pend = cartao({ id: 'pend-1', descricao: 'PADARIA X', valor: 1890, data: '2026-12-06', pendente: true }, { mesFatura: null });
+  const contaPend = tx({ id: 'pend-conta', descricao: 'Pix', pendente: true, data: '2026-12-06' });
+  let lista = prepararImportacao(d, [pend, contaPend]);
+  const itemCartao = lista.find((r) => r.transacao.id === 'pend-1');
+  assert.equal(itemCartao.incluir, true);
+  assert.equal(itemCartao.pendente, false, 'compra pendente no cartão pode ser importada');
+  assert.equal(lista.find((r) => r.transacao.id === 'pend-conta').pendente, true, 'pendente na conta continua fora');
+  lista.find((r) => r.transacao.id === 'pend-1').categoriaId = 'alimentacao-fora';
+  assert.deepEqual(aplicarImportacao(d, lista, novoId, '2026-12-07T12:00:00.000Z'), { novos: 1, confirmados: 0 });
+  assert.equal(d.comprasCartao.length, 1);
+  assert.equal(d.comprasCartao[0].pendente, true);
+  const id = d.comprasCartao[0].id;
+  assert.ok(validarDados(JSON.parse(JSON.stringify(d))).dados.comprasCartao[0].pendente);
+
+  // O banco confirma com outro id e valor um pouco diferente: atualiza a mesma compra.
+  const confirmada = cartao({ id: 'post-1', descricao: 'PADARIA X LTDA', valor: 1900, data: '2026-12-07' }, { mesFatura: '2027-01' });
+  lista = prepararImportacao(d, [pend, confirmada]);
+  assert.equal(lista.length, 1, 'a pendente já vista não volta');
+  assert.equal(lista[0].atualiza, id);
+  aplicarImportacao(d, lista, novoId, '2026-12-08T12:00:00.000Z');
+  assert.equal(d.comprasCartao.length, 1);
+  const c = d.comprasCartao[0];
+  assert.deepEqual([c.id, c.valorTotal, c.primeiraParcela, c.categoriaId, c.descricao, c.pendente, c.importado],
+    [id, 1900, '2027-01', 'alimentacao-fora', 'PADARIA X', undefined, true]);
+});
+
+test('parcela pendente de compra parcelada entra com todas as parcelas e não volta quando confirmar', () => {
+  const d = dadosPadrao();
+  const p4 = cartao({ id: 'p4', descricao: 'LOJA Z 4/5', valor: 3345, data: '2026-12-03', pendente: true },
+    { parcela: 4, totalParcelas: 5, idCompra: 'cZ', dataCompra: '2026-08-14', mesFatura: null });
+  const lista = prepararImportacao(d, [p4]);
+  aplicarImportacao(d, lista, novoId, '2026-12-08T12:00:00.000Z');
+  assert.equal(d.comprasCartao.length, 1);
+  assert.deepEqual([d.comprasCartao[0].parcelas, d.comprasCartao[0].pendente], [5, undefined]);
+  const p4ok = { ...p4, id: 'p4b', pendente: false };
+  assert.equal(prepararImportacao(d, [p4ok]).length, 0);
+});
+
+test('saldo do banco: compara com o app só se a busca foi hoje, e acerta mexendo só no saldo inicial', () => {
+  const d = dadosPadrao();
+  d.lancamentos.push({ id: 'l1', tipo: 'gasto', valor: 10000, data: '2026-12-05', categoriaId: 'mercado', descricao: 'Mercado' });
+  assert.equal(atualizarContas(d, [{ nome: 'Conta', saldo: 'x' }], 'x'), false);
+  const agora = new Date(2026, 11, 9, 10, 0).toISOString();
+  assert.ok(atualizarContas(d, [{ nome: 'Conta', saldo: 7068 }], agora));
+  assert.equal(comparacaoSaldo(d, '2026-12-10'), null, 'saldo de outro dia não vale');
+  assert.deepEqual(comparacaoSaldo(d, '2026-12-09'), { banco: 7068, app: -10000, diferenca: 17068, em: agora });
+
+  acertarSaldo(d, 7068, '2026-12-09');
+  assert.deepEqual(d.saldoInicial, { valor: 7068, data: '2026-12-09' });
+  assert.equal(comparacaoSaldo(d, '2026-12-09').diferenca, 0);
+
+  d.saldoInicial = { valor: 100000, data: '2026-11-01' };
+  acertarSaldo(d, 7068, '2026-12-09');
+  assert.deepEqual(d.saldoInicial, { valor: 17068, data: '2026-11-01' });
+  assert.equal(comparacaoSaldo(d, '2026-12-09').diferenca, 0);
+  const r = validarDados(JSON.parse(JSON.stringify(d)));
+  assert.ok(r.ok, r.erro);
+  assert.deepEqual(r.dados.banco.contas, [{ nome: 'Conta', saldo: 7068 }]);
+});
+
+test('faturas fechadas do banco ficam guardadas com o cartão e passam na validação', () => {
+  const d = dadosPadrao();
+  atualizarCartoes(d, [{ nome: 'Gold', limite: 35000, disponivel: -11999, fatura: 46999, vencimento: '2026-12-10',
+    faturas: [{ mes: '2026-12', total: 18716 }, { mes: 'ruim', total: 1 }] }], '2026-12-09T12:00:00.000Z');
+  assert.deepEqual(d.banco.cartoes[0].faturas, [{ mes: '2026-12', total: 18716 }]);
+  const r = validarDados(JSON.parse(JSON.stringify(d)));
+  assert.ok(r.ok, r.erro);
+  assert.deepEqual(r.dados.banco.cartoes[0].faturas, [{ mes: '2026-12', total: 18716 }]);
+});
+
+test('fatura paga antes do vencimento sai da conta no dia do pagamento', async () => {
+  const { saldoEm } = await import('../js/calculos.js');
+  const d = dadosPadrao();
+  d.cartao.diaVencimento = 10;
+  d.comprasCartao.push({ id: 'c', valorTotal: 18716, parcelas: 1, primeiraParcela: '2026-12', dataCompra: '2026-11-20',
+    categoriaId: 'compras', descricao: 'Loja', forma: 'cartao', dia: null });
+  assert.equal(saldoEm(d, '2026-12-05'), 0, 'sem saber do pagamento, sai no vencimento (dia 10)');
+  atualizarCartoes(d, [{ nome: 'X', limite: 35000, disponivel: 0, vencimento: '2026-12-10',
+    faturas: [{ mes: '2026-12', total: 18716, pagaEm: '2026-12-04' }] }], '2026-12-09T12:00:00.000Z');
+  assert.equal(saldoEm(d, '2026-12-05'), -18716, 'paga dia 4: já saiu');
+  assert.equal(saldoEm(d, '2026-12-31'), -18716, 'e não sai de novo no vencimento');
+  assert.ok(validarDados(JSON.parse(JSON.stringify(d))).ok);
 });

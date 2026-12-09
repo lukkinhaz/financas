@@ -1,7 +1,7 @@
 // Tela Início: saldo de hoje com a previsão do mês, entradas e saídas, o que vence na semana,
 // gastos por categoria, limites e avisos.
 
-import { h, s } from '../ui.js';
+import { h, s, confirmar } from '../ui.js';
 import { saldoEm, resumoMes, usoLimites, saldoDiario } from '../calculos.js';
 import { projecao, proximosVencimentos, gastosPorCategoria } from '../projecao.js';
 import { precisaBackup } from '../dados.js';
@@ -12,6 +12,7 @@ import { abrirFormSaldoInicial, abrirFormFixa, abrirFormLancamento } from './for
 import { faixa, botaoLink, nomeCategoria, valorGrande, tituloSecao } from './comum.js';
 import { iconeCategoria, iconeLivre, corCategoria } from './icones.js';
 import { abrirConferir, resumoConferencia } from './banco.js';
+import { comparacaoSaldo, acertarSaldo } from '../banco.js';
 
 function avisos(ctx) {
   const lista = [];
@@ -31,6 +32,12 @@ function avisos(ctx) {
       `${repetidos === 1 ? 'Um gasto está' : `${repetidos} gastos estão`} em dobro: o que você lançou e o que veio do banco.`,
       botaoLink('Conferir e juntar', () => abrirConferir(ctx))));
   }
+  const saldo = comparacaoSaldo(ctx.dados, ctx.hoje);
+  if (saldo && saldo.diferenca !== 0) {
+    lista.push(faixa('alerta',
+      `Seu saldo no banco é ${formatarMoeda(saldo.banco)}, e no app está ${formatarMoeda(saldo.app)}.`,
+      botaoLink('Acertar pelo banco', () => acertarPeloBanco(ctx, saldo))));
+  }
   if (precisaBackup(ctx.dados)) {
     const texto = ctx.dados.ultimoBackup
       ? 'Seu último backup tem mais de 7 dias.'
@@ -38,6 +45,15 @@ function avisos(ctx) {
     lista.push(faixa('alerta', texto, botaoLink('Fazer backup agora', () => fazerBackup(ctx))));
   }
   return lista;
+}
+
+async function acertarPeloBanco(ctx, saldo) {
+  const repetidos = resumoConferencia(ctx).repetidos;
+  const texto = `O saldo de hoje no app passa a ser ${formatarMoeda(saldo.banco)}, igual ao banco. `
+    + 'Só o saldo inicial muda; seus lançamentos ficam como estão.'
+    + (repetidos ? ' Antes, vale juntar os gastos em dobro (aviso acima), senão a diferença volta.' : '');
+  if (!(await confirmar(texto, 'Acertar', { perigo: false }))) return;
+  ctx.alterar((d) => acertarSaldo(d, saldo.banco, ctx.hoje));
 }
 
 /** Linha do saldo dia a dia do mês, desenhada no fundo do cartão de saldo. */

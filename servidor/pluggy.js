@@ -67,6 +67,74 @@ export function mesPelaRegra(data, regra) {
   return somarMeses(mesFechamento, regra.deslocamento);
 }
 
+/**
+ * Quando o banco não informa o fechamento, descobre a regra pelas transações que já têm fatura (via billId):
+ * o dia de fechamento e o deslocamento que acertam mais, preferindo fechar ~7 dias antes do vencimento.
+ * Sem transações suficientes, usa só essa preferência (se souber o dia do vencimento). Null se não der.
+ */
+export function inferirRegra(transacoes, vencimento) {
+  const diaVenc = vencimento ? Number(vencimento.slice(8, 10)) : null;
+  const comMes = (transacoes ?? []).filter((t) => t?.cartao?.mesFatura && !t.pendente);
+  const distancia = (r) => (diaVenc == null ? 0
+    : Math.abs((r.deslocamento === 0 ? diaVenc - r.diaFechamento : diaVenc + 30 - r.diaFechamento) - 7));
+  let melhor = null;
+  for (let deslocamento = 0; deslocamento <= 1; deslocamento++) {
+    for (let diaFechamento = 1; diaFechamento <= 28; diaFechamento++) {
+      const r = { diaFechamento, deslocamento };
+      const erros = comMes.filter((t) => mesPelaRegra(t.data, r) !== t.cartao.mesFatura).length;
+      const d = distancia(r);
+      if (!melhor || erros < melhor.erros || (erros === melhor.erros && d < melhor.d)) melhor = { r, erros, d };
+    }
+  }
+  if (comMes.length < 3) return diaVenc == null ? null : melhor.r;
+  return melhor.erros <= Math.floor(comMes.length * 0.1) ? melhor.r : null;
+}
+
+/**
+ * Completa o mês da fatura das transações de cartão que vieram sem ele. Compra pendente nunca cai numa
+ * fatura já fechada: vai no mínimo para a fatura aberta hoje.
+ */
+export function completarFaturas(transacoes, regra, hoje) {
+  if (!regra) return;
+  const aberta = mesPelaRegra(hoje, regra);
+  for (const t of transacoes) {
+    if (!t?.cartao) continue;
+    if (!t.cartao.mesFatura) t.cartao.mesFatura = mesPelaRegra(t.data, regra);
+    if (t.pendente && t.cartao.mesFatura < aberta) t.cartao.mesFatura = aberta;
+  }
+}
+
+/** Total de cada fatura fechada (mês do vencimento → centavos), das mais recentes, até 6. */
+export function totaisDasFaturas(faturas) {
+  const lista = [];
+  for (const f of faturas ?? []) {
+    const venc = dataLocal(f?.dueDate);
+    if (!venc || typeof f.totalAmount !== 'number' || !Number.isFinite(f.totalAmount)) continue;
+    lista.push({ mes: venc.slice(0, 7), total: Math.round(f.totalAmount * 100), vencimento: venc });
+  }
+  return lista.sort((a, b) => (a.mes < b.mes ? 1 : -1)).slice(0, 6);
+}
+
+function menosDias(data, n) {
+  const [a, m, d] = data.split('-').map(Number);
+  return new Date(Date.UTC(a, m - 1, d - n)).toISOString().slice(0, 10);
+}
+
+/**
+ * Marca a data em que cada fatura fechada foi paga (`pagaEm`), se aparece no cartão um pagamento do mesmo
+ * valor (até 1% ou R$ 1) nos 20 dias antes do vencimento. Pagar antes do vencimento tira o dinheiro da conta antes.
+ */
+export function marcarPagas(faturas, transacoes) {
+  for (const f of faturas ?? []) {
+    const pagamento = (transacoes ?? [])
+      .filter((t) => t?.conta === 'cartao' && t.tipo === 'entrada'
+        && Math.abs(t.valor - f.total) <= Math.max(100, Math.round(f.total * 0.01))
+        && t.data <= f.vencimento && t.data >= menosDias(f.vencimento, 20))
+      .sort((a, b) => (a.data < b.data ? -1 : 1))[0];
+    if (pagamento) f.pagaEm = pagamento.data;
+  }
+}
+
 /** Mapa id da fatura → mês do vencimento, a partir de GET /bills. */
 export function mesesDasFaturas(faturas) {
   const mapa = new Map();
@@ -151,6 +219,14 @@ export function resumoDoCartao(conta) {
     fatura: fatura != null ? Math.abs(fatura) : null,
     vencimento: dataLocal(cd.balanceDueDate),
   };
+}
+
+/** Saldo da conta corrente como o banco informa: { nome, saldo } (centavos). Null se não é conta ou não tem saldo. */
+export function resumoDaConta(conta) {
+  if (conta?.type !== 'BANK') return null;
+  const saldo = centavosOuNull(conta.balance);
+  if (saldo == null) return null;
+  return { nome: String(conta.marketingName || conta.name || 'Conta').slice(0, 60), saldo };
 }
 
 /** Aviso sobre a conexão (item) da Pluggy, ou null se está tudo bem. */

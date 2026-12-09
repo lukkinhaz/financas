@@ -13,7 +13,8 @@
 // Não registra (log) nenhum dado de transação.
 
 import {
-  converterTransacao, regraFatura, mesesDasFaturas, avisoDoItem, resumoDoCartao,
+  converterTransacao, regraFatura, mesesDasFaturas, avisoDoItem, resumoDoCartao, resumoDaConta,
+  inferirRegra, completarFaturas, totaisDasFaturas, marcarPagas, dataLocal,
 } from './pluggy.js';
 
 const API = 'https://api.pluggy.ai';
@@ -194,30 +195,41 @@ async function buscarTransacoes(env, desde, ate, hoje) {
   const { itens, avisos } = await lerItens(env, hoje);
   const transacoes = [];
   const cartoes = [];
+  const contasCorrentes = [];
   for (const { id, usar } of itens) {
     if (!usar) continue;
     const contas = await pluggy(env, `/accounts?itemId=${id}`, 'contas');
     for (const conta of contas.results ?? []) {
       if (conta.type !== 'BANK' && conta.type !== 'CREDIT') continue;
       const fatura = { porId: new Map(), regra: null };
+      const saldoDaConta = resumoDaConta(conta);
+      if (saldoDaConta) contasCorrentes.push(saldoDaConta);
+      const resumo = conta.type === 'CREDIT' ? resumoDoCartao(conta) : null;
       if (conta.type === 'CREDIT') {
-        const resumo = resumoDoCartao(conta);
-        if (resumo) cartoes.push(resumo);
         fatura.regra = regraFatura(conta);
         try {
           const faturas = await pluggy(env, `/bills?accountId=${encodeURIComponent(conta.id)}`, 'faturas');
           fatura.porId = mesesDasFaturas(faturas.results);
+          if (resumo) resumo.faturas = totaisDasFaturas(faturas.results);
         } catch {
-          // sem faturas: usa a regra de fechamento ou a do app
+          // sem faturas: usa a regra de fechamento, a descoberta pelas transações ou a do app
         }
+        if (resumo) cartoes.push(resumo);
       }
+      const daConta = [];
       for (const tx of await transacoesDaConta(env, conta.id, desde, ate)) {
         const t = await converterTransacao(tx, conta, fatura);
-        if (t) transacoes.push(t);
+        if (t) daConta.push(t);
       }
+      if (conta.type === 'CREDIT') {
+        const regra = fatura.regra ?? inferirRegra(daConta, dataLocal(conta.creditData?.balanceDueDate));
+        completarFaturas(daConta, regra, hoje);
+        if (resumo?.faturas) marcarPagas(resumo.faturas, daConta);
+      }
+      transacoes.push(...daConta);
     }
   }
-  return { transacoes, cartoes, avisos };
+  return { transacoes, cartoes, contas: contasCorrentes, avisos };
 }
 
 // ---------- rotas ----------

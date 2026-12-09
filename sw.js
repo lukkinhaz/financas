@@ -1,7 +1,7 @@
 // Service worker: guarda os arquivos do app para funcionar sem internet.
 // Ao mudar qualquer arquivo do app, aumente a versão aqui E em js/app.js (VERSAO_APP).
 
-const CACHE = 'financas-1.4.0';
+const CACHE = 'financas-1.4.1';
 
 const ARQUIVOS = [
   './',
@@ -34,7 +34,9 @@ const ARQUIVOS = [
 ];
 
 self.addEventListener('install', (evento) => {
-  evento.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ARQUIVOS)));
+  // cache: 'reload' pula o cache do navegador (o GitHub Pages guarda por 10 min) e baixa a versão nova de verdade.
+  evento.waitUntil(caches.open(CACHE)
+    .then((cache) => cache.addAll(ARQUIVOS.map((url) => new Request(url, { cache: 'reload' })))));
   self.skipWaiting();
 });
 
