@@ -328,7 +328,10 @@ export function abrirFormLancamento(ctx, item) {
 
     const id = original?.obj.id ?? gerarId();
     const descricao = cDescricao.entrada.value.trim();
-    const marca = original?.obj.importado ? { importado: true } : {};
+    const marca = {
+      ...(original?.obj.importado ? { importado: true } : {}),
+      ...(original?.obj.confirmado ? { confirmado: true } : {}),
+    };
     ctx.alterar((d) => {
       d.lancamentos = d.lancamentos.filter((x) => x.id !== id);
       d.comprasCartao = d.comprasCartao.filter((x) => x.id !== id);

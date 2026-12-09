@@ -454,3 +454,13 @@ Campos novos, opcionais (dados e backups antigos continuam válidos):
 
 Conectar bancos de dentro do app (é pelo Meu Pluggy), busca automática em segundo plano, mais de um cartão separado
 no app, conciliar a fatura fechada com as compras lançadas.
+
+## 16. Versão 1.4: conferir com o banco e limite do cartão (09/12/2026)
+
+**Regra principal:** o lançamento feito à mão é o principal; o banco serve para confirmar que o valor entrou ou saiu.
+
+- **Par:** mesmo tipo e mesmo número de parcelas, valor com diferença de até R$ 1 ou 5% (o que for maior) e data com até 5 dias de distância. Entre vários candidatos, ganha o mais próximo em valor e data; uma palavra de 4+ letras em comum na descrição desempata.
+- **Na busca:** o movimento do banco que forma par com um lançamento seu aparece em "Confirmam o que você lançou". Ao salvar, o seu fica com descrição e categoria e recebe valor, data e parcelas do banco, marcado `confirmado: true` (✓ na lista). Desligar o item faz o do banco entrar como novo. Par com conta fixa conta como confirmado e não cria nada. Item novo desligado é descartado e não volta.
+- **Conferir com o banco** (Ajustes → Banco, ou o aviso "em dobro" no Início): lista os repetidos que já existem (seu + importado) com "Juntar", "São diferentes" (não sugere de novo; chave em `banco.diferentes`) e "Juntar todos". Também lista "Ainda não apareceu no banco": seus lançamentos de 5 a 35 dias atrás sem confirmação e sem par, só depois de alguma busca.
+- **Cartão:** compras parceladas entram com todas as parcelas (1ª parcela = mês da fatura − (parcela − 1)). O servidor devolve `cartoes` em /transacoes: nome, limite, disponível, fatura atual e vencimento (centavos). Ficam em `banco.cartoes` (máx. 5) e `banco.cartoesEm`. Com um cartão só, o app usa o limite do banco e o dia de vencimento do banco; a tela Cartão mostra "Disponível" e "segundo o banco · data e hora".
+- **Dados:** `confirmado` em lançamentos e compras; `banco.diferentes`, `banco.cartoes`, `banco.cartoesEm`. Mesma `versao: 1` (campos novos são opcionais).

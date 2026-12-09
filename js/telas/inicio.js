@@ -11,6 +11,7 @@ import { fazerBackup } from '../backup.js';
 import { abrirFormSaldoInicial, abrirFormFixa, abrirFormLancamento } from './formularios.js';
 import { faixa, botaoLink, nomeCategoria, valorGrande, tituloSecao } from './comum.js';
 import { iconeCategoria, iconeLivre, corCategoria } from './icones.js';
+import { abrirConferir, resumoConferencia } from './banco.js';
 
 function avisos(ctx) {
   const lista = [];
@@ -23,6 +24,12 @@ function avisos(ctx) {
   if (!ctx.dados.saldoInicial) {
     lista.push(faixa('info', 'Defina quanto você tem hoje na conta para o saldo ficar certo.',
       botaoLink('Definir saldo inicial', () => abrirFormSaldoInicial(ctx))));
+  }
+  const { repetidos } = resumoConferencia(ctx);
+  if (repetidos) {
+    lista.push(faixa('alerta',
+      `${repetidos === 1 ? 'Um gasto está' : `${repetidos} gastos estão`} em dobro: o que você lançou e o que veio do banco.`,
+      botaoLink('Conferir e juntar', () => abrirConferir(ctx))));
   }
   if (precisaBackup(ctx.dados)) {
     const texto = ctx.dados.ultimoBackup

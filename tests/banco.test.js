@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { dadosPadrao, validarDados } from '../js/dados.js';
 import {
   sugerirCategoria, prepararImportacao, aplicarImportacao, buscarDesde, transacaoValida,
-  normalizarDescricao, mesFaturaDe, semMarcaDeParcela,
+  normalizarDescricao, mesFaturaDe, semMarcaDeParcela, pontuacao, acharDuplicados, juntarPar,
+  marcarDiferentes, naoConfirmados, atualizarCartoes,
 } from '../js/banco.js';
 
 let seq = 0;
@@ -77,30 +78,128 @@ test('desmarca pendentes, pagamento de fatura, crédito no cartão e transferên
   assert.ok(lista[3].pendente);
 });
 
-test('desmarca o que parece conta fixa já cadastrada', () => {
+test('transação que bate com uma conta fixa confirma a fixa (nada novo entra)', () => {
   const d = dadosPadrao();
   d.fixas.push({ id: 'f', tipo: 'gasto', descricao: 'Aluguel', valor: 150000, categoriaId: 'moradia', dia: 5, inicio: '2026-01', fim: null });
-  const [r] = prepararImportacao(d, [tx({ valor: 150000, data: '2026-12-06', descricao: 'PIX JOAO' })]);
-  assert.equal(r.incluir, false);
-  assert.match(r.motivo, /Aluguel/);
-  const [r2] = prepararImportacao(d, [tx({ valor: 90000, data: '2026-12-06' })]);
-  assert.equal(r2.incluir, true);
+  const lista = prepararImportacao(d, [tx({ valor: 150000, data: '2026-12-06', descricao: 'PIX JOAO' })]);
+  assert.equal(lista[0].fixa.descricao, 'Aluguel');
+  assert.equal(lista[0].incluir, true);
+  assert.deepEqual(aplicarImportacao(d, lista, novoId, '2026-12-09T12:00:00.000Z'), { novos: 0, confirmados: 1 });
+  assert.equal(d.lancamentos.length, 0);
+  assert.equal(prepararImportacao(d, [tx({ valor: 90000, data: '2026-12-06' })])[0].fixa, undefined);
 });
 
-test('desmarca o que parece já lançado à mão, casando cada lançamento uma vez só', () => {
+test('transação que bate com um lançamento seu confirma o seu: fica sua descrição, valor e data do banco', () => {
   const d = dadosPadrao();
-  d.lancamentos.push({ id: 'm', tipo: 'gasto', valor: 2590, data: '2026-12-04', categoriaId: 'mercado', descricao: '' });
+  d.lancamentos.push({ id: 'm', tipo: 'gasto', valor: 5000, data: '2026-12-04', categoriaId: 'lazer', descricao: 'Pizza com a família' });
   d.lancamentos.push({ id: 'i', tipo: 'gasto', valor: 777, data: '2026-12-04', categoriaId: 'mercado', descricao: '', importado: true });
   const lista = prepararImportacao(d, [
-    tx({ valor: 2590, data: '2026-12-05' }),
-    tx({ valor: 2590, data: '2026-12-06' }),
+    tx({ valor: 4990, data: '2026-12-05', descricao: 'PIZZARIA BELLA' }),
+    tx({ valor: 4990, data: '2026-12-06', descricao: 'PIZZARIA BELLA' }),
     tx({ valor: 777, data: '2026-12-05' }),
   ]);
-  const porValorEData = (v, data) => lista.find((r) => r.transacao.valor === v && r.transacao.data === data);
-  assert.equal(porValorEData(2590, '2026-12-05').incluir, false);
-  assert.match(porValorEData(2590, '2026-12-05').motivo, /04\/12/);
-  assert.equal(porValorEData(2590, '2026-12-06').incluir, true);
-  assert.equal(porValorEData(777, '2026-12-05').incluir, true, 'o que veio do banco não conta como lançado à mão');
+  const de = (v, data) => lista.find((r) => r.transacao.valor === v && r.transacao.data === data);
+  assert.equal(de(4990, '2026-12-05').par.id, 'm');
+  assert.equal(de(4990, '2026-12-05').categoriaId, 'lazer', 'usa a categoria que você escolheu');
+  assert.equal(de(4990, '2026-12-06').par, undefined, 'cada lançamento confirma uma transação só');
+  assert.equal(de(777, '2026-12-05').par, undefined, 'o que veio do banco não conta como lançado por você');
+
+  const r = aplicarImportacao(d, lista, novoId, '2026-12-09T12:00:00.000Z');
+  assert.deepEqual(r, { novos: 2, confirmados: 1 });
+  const m = d.lancamentos.find((l) => l.id === 'm');
+  assert.deepEqual([m.valor, m.data, m.descricao, m.categoriaId, m.confirmado, m.importado],
+    [4990, '2026-12-05', 'Pizza com a família', 'lazer', true, undefined]);
+  assert.equal(d.lancamentos.length, 4);
+});
+
+test('desligar o par faz a transação entrar como nova (são coisas diferentes)', () => {
+  const d = dadosPadrao();
+  d.lancamentos.push({ id: 'm', tipo: 'gasto', valor: 5000, data: '2026-12-04', categoriaId: 'lazer', descricao: 'Pizza' });
+  const lista = prepararImportacao(d, [tx({ valor: 5000, data: '2026-12-04' })]);
+  lista[0].incluir = false;
+  assert.deepEqual(aplicarImportacao(d, lista, novoId, '2026-12-09T12:00:00.000Z'), { novos: 1, confirmados: 0 });
+  assert.equal(d.lancamentos.length, 2);
+  assert.equal(d.lancamentos.find((l) => l.id === 'm').confirmado, undefined);
+});
+
+test('lançamento seu pago no cartão vira a compra do banco (com parcelas e fatura certas)', () => {
+  const d = dadosPadrao();
+  d.lancamentos.push({ id: 'm', tipo: 'gasto', valor: 12000, data: '2026-12-02', categoriaId: 'compras', descricao: 'Tênis' });
+  d.comprasCartao.push({ id: 'c', valorTotal: 60000, parcelas: 6, primeiraParcela: '2026-12', dataCompra: '2026-11-20', categoriaId: 'compras', descricao: 'Celular', forma: 'cartao', dia: null });
+  const lista = prepararImportacao(d, [
+    cartao({ valor: 11990, data: '2026-12-03', descricao: 'NETSHOES' }, { mesFatura: '2027-01' }),
+    cartao({ valor: 10000, data: '2026-12-10', descricao: 'MAGALU PARC 2/6' },
+      { parcela: 2, totalParcelas: 6, idCompra: 'cc', mesFatura: '2027-01', dataCompra: '2026-11-21' }),
+  ]);
+  assert.deepEqual(lista.map((r) => r.par?.id), ['c', 'm']);
+  aplicarImportacao(d, lista, novoId, '2026-12-09T12:00:00.000Z');
+  assert.equal(d.lancamentos.length, 0);
+  const tenis = d.comprasCartao.find((c) => c.id === 'm');
+  assert.deepEqual([tenis.valorTotal, tenis.parcelas, tenis.primeiraParcela, tenis.descricao, tenis.confirmado], [11990, 1, '2027-01', 'Tênis', true]);
+  const cel = d.comprasCartao.find((c) => c.id === 'c');
+  assert.deepEqual([cel.valorTotal, cel.parcelas, cel.primeiraParcela, cel.dataCompra, cel.descricao], [60000, 6, '2026-12', '2026-11-21', 'Celular']);
+});
+
+test('não confunde: tipo, parcelas, valor além de 5% ou data além de 5 dias', () => {
+  const base = { tipo: 'gasto', valor: 10000, data: '2026-12-10', parcelas: 1, descricao: '' };
+  assert.notEqual(pontuacao(base, { ...base, valor: 10400 }), null);
+  assert.equal(pontuacao(base, { ...base, valor: 10600 }), null);
+  assert.equal(pontuacao(base, { ...base, data: '2026-12-16' }), null);
+  assert.equal(pontuacao(base, { ...base, tipo: 'entrada' }), null);
+  assert.equal(pontuacao(base, { ...base, parcelas: 2 }), null);
+  assert.ok(pontuacao(base, { ...base, descricao: 'Padaria' }) > pontuacao({ ...base, descricao: 'PADARIA X' }, { ...base, descricao: 'Padaria' }));
+});
+
+test('conferir: acha duplicados de importações anteriores e junta mantendo o seu lançamento', () => {
+  const d = dadosPadrao();
+  d.lancamentos.push(
+    { id: 'meu', tipo: 'gasto', valor: 5000, data: '2026-12-04', categoriaId: 'lazer', descricao: 'Pizza' },
+    { id: 'banco', tipo: 'gasto', valor: 4990, data: '2026-12-05', categoriaId: 'alimentacao-fora', descricao: 'PIZZARIA', importado: true },
+    { id: 'aluguel-banco', tipo: 'gasto', valor: 150000, data: '2026-12-05', categoriaId: 'outros-gasto', descricao: 'PIX', importado: true },
+    { id: 'sozinho', tipo: 'gasto', valor: 999, data: '2026-12-05', categoriaId: 'mercado', descricao: 'X', importado: true },
+  );
+  d.fixas.push({ id: 'f', tipo: 'gasto', descricao: 'Aluguel', valor: 150000, categoriaId: 'moradia', dia: 5, inicio: '2026-01', fim: null });
+  const pares = acharDuplicados(d);
+  assert.deepEqual(pares.map((p) => [p.tipo, p.meu?.obj.id ?? p.fixa.id, p.banco.obj.id]).sort(),
+    [['fixa', 'f', 'aluguel-banco'], ['lancamento', 'meu', 'banco']]);
+
+  for (const p of pares) juntarPar(d, p);
+  assert.deepEqual(d.lancamentos.map((l) => l.id).sort(), ['meu', 'sozinho']);
+  const meu = d.lancamentos.find((l) => l.id === 'meu');
+  assert.deepEqual([meu.valor, meu.data, meu.descricao, meu.categoriaId, meu.confirmado, meu.importado],
+    [4990, '2026-12-05', 'Pizza', 'lazer', true, undefined]);
+  assert.equal(acharDuplicados(d).length, 0);
+  assert.ok(validarDados(JSON.parse(JSON.stringify(d))).ok);
+});
+
+test('conferir: "são diferentes" não é sugerido de novo', () => {
+  const d = dadosPadrao();
+  d.lancamentos.push(
+    { id: 'a', tipo: 'gasto', valor: 1000, data: '2026-12-04', categoriaId: 'mercado', descricao: '' },
+    { id: 'b', tipo: 'gasto', valor: 1000, data: '2026-12-04', categoriaId: 'mercado', descricao: '', importado: true },
+  );
+  const [par] = acharDuplicados(d);
+  marcarDiferentes(d, par);
+  assert.equal(acharDuplicados(d).length, 0);
+  assert.deepEqual(d.banco.diferentes, ['a|b']);
+  assert.ok(validarDados(JSON.parse(JSON.stringify(d))).ok);
+});
+
+test('não confirmados: seus lançamentos de 5 a 35 dias atrás que o banco ainda não confirmou', () => {
+  const d = dadosPadrao();
+  d.lancamentos.push(
+    { id: 'velho', tipo: 'gasto', valor: 1000, data: '2026-10-01', categoriaId: 'mercado', descricao: '' },
+    { id: 'ok', tipo: 'gasto', valor: 1000, data: '2026-11-20', categoriaId: 'mercado', descricao: '' },
+    { id: 'conf', tipo: 'gasto', valor: 1000, data: '2026-11-20', categoriaId: 'mercado', descricao: '', confirmado: true },
+    { id: 'recente', tipo: 'gasto', valor: 1000, data: '2026-12-08', categoriaId: 'mercado', descricao: '' },
+  );
+  assert.deepEqual(naoConfirmados(d, '2026-12-09'), [], 'sem nenhuma busca no banco, não acusa nada');
+  d.banco.ultimaBusca = '2026-12-09T10:00:00.000Z';
+  assert.deepEqual(naoConfirmados(d, '2026-12-09').map((r) => r.obj.id), ['ok']);
+
+  d.lancamentos.push({ id: 'b-ok', tipo: d.lancamentos.find((x) => x.id === 'ok').tipo, valor: d.lancamentos.find((x) => x.id === 'ok').valor,
+    data: d.lancamentos.find((x) => x.id === 'ok').data, categoriaId: d.lancamentos.find((x) => x.id === 'ok').categoriaId, descricao: 'DO BANCO', importado: true });
+  assert.deepEqual(naoConfirmados(d, '2026-12-09'), [], 'quem já tem par repetido aparece só em "Repetidos"');
 });
 
 test('não repete o que já foi importado ou descartado, nem parcelas de compra já existente', () => {
@@ -148,7 +247,7 @@ test('aplica: lançamentos na conta, compras no cartão com todas as parcelas; d
   lista.find((r) => r.transacao.descricao === 'Desmarcado').incluir = false;
   const n = aplicarImportacao(d, lista, novoId, '2026-12-09T12:00:00.000Z');
 
-  assert.equal(n, 4);
+  assert.deepEqual(n, { novos: 4, confirmados: 0 });
   assert.equal(d.lancamentos.length, 2);
   assert.ok(d.lancamentos.every((l) => l.importado === true));
   const loja = d.comprasCartao.find((c) => c.descricao === 'Loja Y');
@@ -172,7 +271,23 @@ test('item marcado com categoria inexistente não entra', () => {
   const d = dadosPadrao();
   const lista = prepararImportacao(d, [tx()]);
   lista[0].categoriaId = 'nao-existe';
-  assert.equal(aplicarImportacao(d, lista, novoId, '2026-12-09T12:00:00.000Z'), 0);
+  assert.deepEqual(aplicarImportacao(d, lista, novoId, '2026-12-09T12:00:00.000Z'), { novos: 0, confirmados: 0 });
+});
+
+test('limite do cartão vindo do banco: guarda, e com um cartão só ajusta limite e vencimento do app', () => {
+  const d = dadosPadrao();
+  assert.equal(atualizarCartoes(d, [], 'x'), false);
+  assert.equal(atualizarCartoes(d, [{ nome: 'Gold', limite: 'muito' }], 'x'), false, 'formato inválido é ignorado');
+  assert.ok(atualizarCartoes(d, [{ nome: 'Gold', limite: 500000, disponivel: 321055, fatura: 46999, vencimento: '2026-12-15' }],
+    '2026-12-09T12:00:00.000Z'));
+  assert.deepEqual([d.cartao.limite, d.cartao.diaVencimento], [500000, 15]);
+  assert.equal(d.banco.cartoes[0].disponivel, 321055);
+  const r = validarDados(JSON.parse(JSON.stringify(d)));
+  assert.ok(r.ok, r.erro);
+  assert.equal(r.dados.banco.cartoesEm, '2026-12-09T12:00:00.000Z');
+  const dois = dadosPadrao();
+  atualizarCartoes(dois, [{ nome: 'A', limite: 100 }, { nome: 'B', limite: 200 }], 'x');
+  assert.equal(dois.cartao.limite, null, 'com dois cartões não mexe no limite do app');
 });
 
 test('busca desde 7 dias antes da última busca, ou 30 dias na primeira vez', () => {
@@ -187,7 +302,7 @@ test('validação: dados antigos sem "banco" continuam válidos; banco mal forma
   delete antigo.banco;
   const r = validarDados(antigo);
   assert.ok(r.ok);
-  assert.deepEqual(r.dados.banco, { importados: [], compras: [], ultimaBusca: null });
+  assert.deepEqual(r.dados.banco, { importados: [], compras: [], diferentes: [], ultimaBusca: null, cartoes: [], cartoesEm: null });
 
   const ruim = dadosPadrao();
   ruim.banco = { importados: [1], compras: [], ultimaBusca: null };

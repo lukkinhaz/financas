@@ -9,11 +9,11 @@
 //
 // Rotas (todas exigem "Authorization: Bearer <CODIGO_APP>"):
 //   GET /status                      → { ok, bancos: [{ nome, situacao, atualizadoEm }], avisos }
-//   GET /transacoes?desde=AAAA-MM-DD → { transacoes: [...], avisos: [...] }
+//   GET /transacoes?desde=AAAA-MM-DD → { transacoes: [...], cartoes: [{ nome, limite, disponivel, fatura, vencimento }], avisos }
 // Não registra (log) nenhum dado de transação.
 
 import {
-  converterTransacao, regraFatura, mesesDasFaturas, avisoDoItem,
+  converterTransacao, regraFatura, mesesDasFaturas, avisoDoItem, resumoDoCartao,
 } from './pluggy.js';
 
 const API = 'https://api.pluggy.ai';
@@ -193,6 +193,7 @@ async function lerItens(env, hoje) {
 async function buscarTransacoes(env, desde, ate, hoje) {
   const { itens, avisos } = await lerItens(env, hoje);
   const transacoes = [];
+  const cartoes = [];
   for (const { id, usar } of itens) {
     if (!usar) continue;
     const contas = await pluggy(env, `/accounts?itemId=${id}`, 'contas');
@@ -200,6 +201,8 @@ async function buscarTransacoes(env, desde, ate, hoje) {
       if (conta.type !== 'BANK' && conta.type !== 'CREDIT') continue;
       const fatura = { porId: new Map(), regra: null };
       if (conta.type === 'CREDIT') {
+        const resumo = resumoDoCartao(conta);
+        if (resumo) cartoes.push(resumo);
         fatura.regra = regraFatura(conta);
         try {
           const faturas = await pluggy(env, `/bills?accountId=${encodeURIComponent(conta.id)}`, 'faturas');
@@ -214,7 +217,7 @@ async function buscarTransacoes(env, desde, ate, hoje) {
       }
     }
   }
-  return { transacoes, avisos };
+  return { transacoes, cartoes, avisos };
 }
 
 // ---------- rotas ----------

@@ -2,7 +2,7 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  dataLocal, converterTransacao, regraFatura, mesPelaRegra, mesesDasFaturas, avisoDoItem,
+  dataLocal, converterTransacao, regraFatura, mesPelaRegra, mesesDasFaturas, avisoDoItem, resumoDoCartao,
 } from '../servidor/pluggy.js';
 import worker, { esquecerChave, Tentativas } from '../servidor/worker.js';
 import { transacaoValida } from '../js/banco.js';
@@ -10,7 +10,11 @@ import { transacaoValida } from '../js/banco.js';
 const BANCO = { id: 'acc-1', type: 'BANK', subtype: 'CHECKING_ACCOUNT', name: 'Conta Corrente' };
 const CARTAO = {
   id: 'acc-2', type: 'CREDIT', subtype: 'CREDIT_CARD', name: 'Cartão Black',
-  creditData: { balanceCloseDate: '2026-12-03T03:00:00.000Z', balanceDueDate: '2026-12-10T03:00:00.000Z' },
+  balance: 469.99,
+  creditData: {
+    balanceCloseDate: '2026-12-03T03:00:00.000Z', balanceDueDate: '2026-12-10T03:00:00.000Z',
+    creditLimit: 5000, availableCreditLimit: 3210.55,
+  },
 };
 
 test('data em UTC vira data de Brasília; meia-noite UTC é "só a data"', () => {
@@ -71,6 +75,13 @@ test('regra de fatura pelo fechamento: compra no dia do fechamento vai para a se
   assert.equal(regraFatura({}), null);
   assert.equal(mesPelaRegra('2026-12-02', null), null);
   assert.equal(mesesDasFaturas([{ id: 'b', dueDate: '2027-02-10T03:00:00.000Z' }, { id: 1 }]).get('b'), '2027-02');
+});
+
+test('limite do cartão em centavos, como o banco informa', () => {
+  assert.deepEqual(resumoDoCartao(CARTAO),
+    { nome: 'Cartão Black', limite: 500000, disponivel: 321055, fatura: 46999, vencimento: '2026-12-10' });
+  assert.equal(resumoDoCartao(BANCO), null);
+  assert.equal(resumoDoCartao({ type: 'CREDIT', creditData: {} }), null);
 });
 
 test('avisos da conexão: vencida, desatualizada, vencendo em 30 dias', () => {
@@ -202,6 +213,7 @@ test('worker: /transacoes junta conta (com paginação) e cartão no formato do 
   assert.ok(corpo.transacoes.every(transacaoValida));
   assert.equal(corpo.transacoes[2].cartao.mesFatura, '2026-12', 'compra dia 2, fecha dia 3, vence dia 10');
   assert.ok(chamadas.some((c) => c.includes('after=cursor-2')));
+  assert.deepEqual(corpo.cartoes.map((c) => [c.limite, c.disponivel]), [[500000, 321055]]);
   assert.ok(chamadas.some((c) => c.includes('dateFrom=2026-12-01')));
 });
 

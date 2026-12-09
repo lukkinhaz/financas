@@ -12,12 +12,28 @@ import { iconeCategoria } from './icones.js';
 const nomeMes = (mes) => MESES_LONGOS[Number(mes.slice(5, 7)) - 1];
 const curto = (mes) => MESES_CURTOS[Number(mes.slice(5, 7)) - 1];
 
+/** Limite como o banco informou na última busca (um cartão só), ou null. */
+function limiteDoBanco(dados) {
+  const cartoes = dados.banco?.cartoes ?? [];
+  if (cartoes.length !== 1) return null;
+  const [c] = cartoes;
+  if (!(c.limite > 0) || c.disponivel == null) return null;
+  return { usado: c.limite - c.disponivel, limite: c.limite, disponivel: c.disponivel, nome: c.nome, em: dados.banco.cartoesEm };
+}
+
+function quandoCurto(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} às ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
 function cartaoVisual(ctx) {
   const { dados, hoje } = ctx;
-  const l = limiteCartao(dados, hoje);
+  const doBanco = limiteDoBanco(dados);
+  const l = doBanco ?? limiteCartao(dados, hoje);
   const pct = l.limite ? Math.min(100, Math.round((l.usado / l.limite) * 100)) : 0;
   return h('section', { class: 'cartao-credito' },
-    h('p', { class: 'nome-cartao' }, 'Cartão de crédito'),
+    h('p', { class: 'nome-cartao' }, doBanco ? `Cartão ${doBanco.nome}` : 'Cartão de crédito'),
     h('div', { class: 'chip-cartao' }),
     h('div', { class: 'limite-cartao' },
       l.limite
@@ -33,6 +49,7 @@ function cartaoVisual(ctx) {
               ? `Passou ${formatarMoeda(-l.disponivel)} do limite`
               : `Disponível ${formatarMoeda(l.disponivel)}`),
             h('span', {}, `vence dia ${dados.cartao.diaVencimento}`)),
+          doBanco ? h('p', { class: 'fonte-limite' }, `segundo o banco · ${quandoCurto(doBanco.em)}`) : null,
         ]
         : [
           h('div', { class: 'linha' }, h('span', {}, 'Parcelas a pagar'), h('b', { class: 'num' }, formatarMoeda(l.usado))),

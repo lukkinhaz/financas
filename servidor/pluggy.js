@@ -131,6 +131,28 @@ export async function converterTransacao(tx, conta, fatura = { porId: new Map(),
   return t;
 }
 
+const centavosOuNull = (n) => (typeof n === 'number' && Number.isFinite(n) ? Math.round(n * 100) : null);
+
+/**
+ * Limite do cartão como o banco informa: { nome, limite, disponivel, fatura, vencimento } (centavos; fatura =
+ * saldo da fatura atual; vencimento 'AAAA-MM-DD'). Null se a conta não é cartão ou não informa o limite.
+ */
+export function resumoDoCartao(conta) {
+  if (conta?.type !== 'CREDIT') return null;
+  const cd = conta.creditData ?? {};
+  const limite = centavosOuNull(cd.creditLimit);
+  const disponivel = centavosOuNull(cd.availableCreditLimit);
+  if (limite == null && disponivel == null) return null;
+  const fatura = centavosOuNull(conta.balance);
+  return {
+    nome: String(conta.marketingName || conta.name || 'Cartão').slice(0, 60),
+    limite: limite != null && limite >= 0 ? limite : null,
+    disponivel,
+    fatura: fatura != null ? Math.abs(fatura) : null,
+    vencimento: dataLocal(cd.balanceDueDate),
+  };
+}
+
 /** Aviso sobre a conexão (item) da Pluggy, ou null se está tudo bem. */
 export function avisoDoItem(item, hoje) {
   const nome = item?.connector?.name ? `"${item.connector.name}"` : 'do banco';

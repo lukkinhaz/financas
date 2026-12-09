@@ -11,10 +11,13 @@ import { lerConexao } from '../conexao.js';
 import { buscarDoBanco } from './banco.js';
 
 function marcador(m) {
+  const confirmado = m.confirmado
+    ? h('span', { class: 'marcador confirmado', title: 'Confirmado pelo banco', 'aria-label': 'confirmado pelo banco' }, '✓')
+    : null;
   if (m.origem === 'fixa') return h('span', { class: 'marcador' }, 'fixa');
-  if (m.origem === 'parcela' && m.totalParcelas === 1) return h('span', { class: 'marcador' }, 'cartão');
-  if (m.origem === 'parcela') return h('span', { class: 'marcador parcela' }, `${m.parcela}/${m.totalParcelas}`);
-  return null;
+  if (m.origem === 'parcela' && m.totalParcelas === 1) return [h('span', { class: 'marcador' }, 'cartão'), ' ', confirmado];
+  if (m.origem === 'parcela') return [h('span', { class: 'marcador parcela' }, `${m.parcela}/${m.totalParcelas}`), ' ', confirmado];
+  return confirmado;
 }
 
 function abrir(ctx, m) {

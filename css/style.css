@@ -837,6 +837,17 @@ input.chave:disabled { opacity: 0.4; }
 }
 .importar-item.desligado .importar-categoria { opacity: 0.5; }
 .importar-nota { margin: 0 0 0 56px; color: var(--texto-suave); font-size: 12.5px; }
+.cartao-credito .fonte-limite { margin: 6px 0 0; font-size: 11.5px; opacity: 0.8; }
+.marcador.confirmado { background: color-mix(in srgb, #12b886 16%, transparent); color: var(--entrada); font-weight: 800; }
+.importar-item.confirma .item-titulo { color: var(--entrada); }
+.lista-pares { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.par { padding: 12px 14px; border-radius: 18px; background: var(--superficie); box-shadow: var(--sombra); display: flex; flex-direction: column; gap: 8px; }
+.par-linha { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.par-rotulo { flex: none; width: 84px; font-size: 12px; font-weight: 700; color: var(--texto-suave); text-transform: uppercase; letter-spacing: 0.03em; }
+.par .importar-nota { margin: 0; }
+.par-acoes { display: flex; gap: 8px; }
+.par-acoes .botao { flex: 1; min-height: 40px; font-size: 14px; }
+.botao.largo { width: 100%; }
 .importar-acoes {
   position: sticky;
   bottom: 0;

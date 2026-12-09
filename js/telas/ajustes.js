@@ -17,7 +17,9 @@ function textoEstimativa(dados) {
 }
 import { nomeCategoria, valorComSinal } from './comum.js';
 import { lerConexao } from '../conexao.js';
-import { abrirFormConexao, buscarDoBanco, nomeServidor } from './banco.js';
+import {
+  abrirFormConexao, buscarDoBanco, nomeServidor, abrirConferir, resumoConferencia,
+} from './banco.js';
 
 function linha(titulo, subtitulo, valor, onclick, classeValor = '') {
   return h('li', {},
@@ -62,6 +64,14 @@ async function importar(ctx) {
   if (ok) ctx.substituirDados(r.dados);
 }
 
+function textoConferencia({ repetidos, semConfirmacao }) {
+  if (!repetidos && !semConfirmacao) return 'tudo certo';
+  const partes = [];
+  if (repetidos) partes.push(`${repetidos} ${repetidos === 1 ? 'repetido' : 'repetidos'}`);
+  if (semConfirmacao) partes.push(`${semConfirmacao} sem confirmação`);
+  return partes.join(' · ');
+}
+
 function secaoBanco(ctx) {
   const conexao = lerConexao();
   if (!conexao) {
@@ -74,6 +84,7 @@ function secaoBanco(ctx) {
     h('ul', { class: 'lista cartao' },
       linha('Buscar do banco', ultima ? `última busca: ${quando(ultima)}` : 'nenhuma busca ainda',
         null, () => buscarDoBanco(ctx)),
+      linha('Conferir com o banco', textoConferencia(resumoConferencia(ctx)), null, () => abrirConferir(ctx)),
       linha('Servidor', nomeServidor(conexao), null, () => abrirFormConexao(ctx))));
 }
 

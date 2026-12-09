@@ -36,7 +36,7 @@ export function dadosPadrao() {
     comprasCartao: [],
     fixas: [],
     estimativa: { modo: 'auto', valor: null },
-    banco: { importados: [], compras: [], ultimaBusca: null },
+    banco: { importados: [], compras: [], diferentes: [], ultimaBusca: null, cartoes: [], cartoesEm: null },
     ultimoBackup: null,
   };
 }
@@ -57,8 +57,11 @@ const inteiroEntre = (x, min, max) => Number.isInteger(x) && x >= min && x <= ma
 const textoNaoVazio = (x) => typeof x === 'string' && x.trim() !== '';
 const TIPOS = ['gasto', 'entrada'];
 
-/** Marca de "veio do banco" (só guardada quando verdadeira). */
-const importado = (x) => (x.importado === true ? { importado: true } : {});
+/** Marcas "veio do banco" e "confirmado pelo banco" (só guardadas quando verdadeiras). */
+const importado = (x) => ({
+  ...(x.importado === true ? { importado: true } : {}),
+  ...(x.confirmado === true ? { confirmado: true } : {}),
+});
 
 function texto(x, onde) {
   if (x == null) return '';
@@ -156,16 +159,36 @@ function normalizar(obj) {
   });
 
   // Importação do banco (versão 1.3, opcional): ids já vistos, para não importar duas vezes.
-  let banco = { importados: [], compras: [], ultimaBusca: null };
+  let banco = { importados: [], compras: [], diferentes: [], ultimaBusca: null, cartoes: [], cartoesEm: null };
   if (obj.banco != null) {
     const b = obj.banco;
     const ids = (x) => Array.isArray(x) && x.length <= MAX_IDS_BANCO
       && x.every((i) => typeof i === 'string' && i.length > 0 && i.length <= 120);
-    if (!ehObjeto(b) || !ids(b.importados) || !ids(b.compras)) falha('Dados da importação do banco inválidos.');
+    if (!ehObjeto(b) || !ids(b.importados) || !ids(b.compras) || (b.diferentes != null && !ids(b.diferentes))) {
+      falha('Dados da importação do banco inválidos.');
+    }
     if (b.ultimaBusca != null && (typeof b.ultimaBusca !== 'string' || Number.isNaN(Date.parse(b.ultimaBusca)))) {
       falha('Data da última busca no banco inválida.');
     }
-    banco = { importados: [...b.importados], compras: [...b.compras], ultimaBusca: b.ultimaBusca ?? null };
+    const centavos = (x) => x == null || Number.isSafeInteger(x);
+    const cartaoOk = (c) => ehObjeto(c) && typeof c.nome === 'string' && c.nome.length <= 60
+      && centavos(c.limite) && centavos(c.disponivel) && centavos(c.fatura)
+      && (c.vencimento == null || dataValida(c.vencimento));
+    if (b.cartoes != null && (!Array.isArray(b.cartoes) || b.cartoes.length > 5 || !b.cartoes.every(cartaoOk))) {
+      falha('Limite do cartão vindo do banco inválido.');
+    }
+    if (b.cartoesEm != null && (typeof b.cartoesEm !== 'string' || Number.isNaN(Date.parse(b.cartoesEm)))) {
+      falha('Data do limite do cartão inválida.');
+    }
+    banco = {
+      importados: [...b.importados], compras: [...b.compras], diferentes: [...(b.diferentes ?? [])],
+      ultimaBusca: b.ultimaBusca ?? null,
+      cartoes: (b.cartoes ?? []).map((c) => ({
+        nome: c.nome, limite: c.limite ?? null, disponivel: c.disponivel ?? null, fatura: c.fatura ?? null,
+        vencimento: c.vencimento ?? null,
+      })),
+      cartoesEm: b.cartoesEm ?? null,
+    };
   }
 
   let ultimoBackup = null;
