@@ -543,7 +543,7 @@ export async function abrirRecomecar(ctx) {
 
   const agora = new Date().toISOString();
   const fixas = ctx.dados.fixas.length;
-  let manterFixas = true;
+  let manterFixas = false;
   const simular = () => {
     const copia = JSON.parse(JSON.stringify(ctx.dados));
     const resumo = recomecarPeloBanco(copia, r.corpo, ctx.hoje, agora, gerarId, { manterFixas });
@@ -577,7 +577,13 @@ export async function abrirRecomecar(ctx) {
     trocar(corpo,
       h('p', { class: 'dica' }, 'Vai acontecer:'),
       h('ul', { class: 'lista-resumo' },
-        linhaResumo(`Apagar ${plural(resumo.apagados, 'lançamento e compra que estão no app', 'lançamentos e compras que estão no app')} (os seus e os que vieram do banco antes).`),
+        linhaResumo(`Apagar ${plural(resumo.apagados, 'lançamento ou compra', 'lançamentos e compras')} do app `
+          + `(${resumo.seus} lançados por você e ${resumo.apagados - resumo.seus} que vieram do banco antes).`),
+        fixas
+          ? linhaResumo(manterFixas
+            ? `Manter ${plural(fixas, 'conta fixa', 'contas fixas')} (desligue abaixo para apagar).`
+            : `Apagar ${plural(fixas, 'conta fixa', 'contas fixas')} (aluguel, dívidas, salário e o que se repete todo mês).`)
+          : null,
         linhaResumo(`Trazer de novo do banco ${plural(resumo.trazidos, 'movimento', 'movimentos')} dos últimos 90 dias, com as compras parceladas do cartão.`),
         resumo.saldoBanco != null
           ? linhaResumo(`Saldo de hoje: ${formatarMoeda(resumo.saldoBanco)}, igual ao banco.`)

@@ -668,11 +668,12 @@ export function acertarTudo(dados, resposta, hoje, agoraIso, gerarId) {
 /**
  * Apaga todos os lançamentos e compras (seus e os importados antes) e traz de novo só o que está no banco
  * (últimos 90 dias), com o saldo de hoje igual ao do banco. Categorias, cartão e previsão ficam. Contas fixas
- * ficam se `manterFixas`. Mexe em `dados` (use uma cópia). Devolve
+ * são apagadas também, a não ser com `manterFixas`. Mexe em `dados` (use uma cópia). Devolve
  * { apagados, trazidos, fixasApagadas, saldoBanco }.
  */
-export function recomecarPeloBanco(dados, resposta, hoje, agoraIso, gerarId, { manterFixas = true } = {}) {
+export function recomecarPeloBanco(dados, resposta, hoje, agoraIso, gerarId, { manterFixas = false } = {}) {
   const apagados = dados.lancamentos.length + dados.comprasCartao.length;
+  const seus = dados.lancamentos.filter((x) => !x.importado).length + dados.comprasCartao.filter((x) => !x.importado).length;
   const fixasApagadas = manterFixas ? 0 : dados.fixas.length;
   dados.lancamentos = [];
   dados.comprasCartao = [];
@@ -698,5 +699,5 @@ export function recomecarPeloBanco(dados, resposta, hoje, agoraIso, gerarId, { m
     dados.saldoInicial = { valor: 0, data: desde };
     acertarSaldo(dados, comparacao.banco, hoje);
   }
-  return { apagados, trazidos: novos, fixasApagadas, saldoBanco: comparacao?.banco ?? null };
+  return { apagados, seus, trazidos: novos, fixasApagadas, saldoBanco: comparacao?.banco ?? null };
 }

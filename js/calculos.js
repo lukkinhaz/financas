@@ -73,7 +73,7 @@ export function movimentos(dados, de = SEM_INICIO, ate) {
     if (!dentro(l.data)) continue;
     lista.push({
       data: l.data, tipo: l.tipo, valor: l.valor, categoriaId: l.categoriaId,
-      descricao: l.descricao, origem: 'lancamento', refId: l.id, confirmado: l.confirmado === true,
+      descricao: l.descricao, origem: 'lancamento', refId: l.id, confirmado: l.confirmado === true, importado: l.importado === true,
     });
   }
 
@@ -105,7 +105,7 @@ export function movimentos(dados, de = SEM_INICIO, ate) {
       lista.push({
         data, tipo: 'gasto', valor, categoriaId: c.categoriaId, descricao: c.descricao,
         origem: 'parcela', refId: c.id, parcela: i + 1, totalParcelas: c.parcelas,
-        forma: c.forma ?? 'cartao', confirmado: c.confirmado === true || Boolean(pago),
+        forma: c.forma ?? 'cartao', confirmado: c.confirmado === true || Boolean(pago), importado: c.importado === true,
       });
     });
   }

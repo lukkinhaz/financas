@@ -505,8 +505,8 @@ test('recomeçar só com o banco: apaga tudo que estava, traz o banco e o saldo 
     cartoes: [],
   };
   const sem = JSON.parse(JSON.stringify(d));
-  const r = recomecarPeloBanco(d, resposta, '2026-12-09', agora, novoId);
-  assert.deepEqual([r.apagados, r.trazidos, r.fixasApagadas, r.saldoBanco], [3, 2, 0, 7068]);
+  const r = recomecarPeloBanco(d, resposta, '2026-12-09', agora, novoId, { manterFixas: true });
+  assert.deepEqual([r.apagados, r.seus, r.trazidos, r.fixasApagadas, r.saldoBanco], [3, 2, 2, 0, 7068]);
   assert.deepEqual(d.lancamentos.map((l) => l.descricao).sort(), ['PIZZARIA', 'Padaria']);
   assert.ok(d.lancamentos.every((l) => l.importado));
   assert.equal(d.comprasCartao.length, 0);
@@ -515,7 +515,7 @@ test('recomeçar só com o banco: apaga tudo que estava, traz o banco e o saldo 
   assert.equal(saldoEm(d, '2026-12-09'), 7068);
   assert.ok(validarDados(JSON.parse(JSON.stringify(d))).ok);
 
-  const r2 = recomecarPeloBanco(sem, resposta, '2026-12-09', agora, novoId, { manterFixas: false });
-  assert.deepEqual([r2.fixasApagadas, sem.fixas.length], [1, 0]);
+  const r2 = recomecarPeloBanco(sem, resposta, '2026-12-09', agora, novoId);
+  assert.deepEqual([r2.fixasApagadas, sem.fixas.length], [1, 0], 'por padrão apaga as fixas também');
   assert.equal(saldoEm(sem, '2026-12-09'), 7068);
 });
