@@ -33,7 +33,7 @@ iPhone (app) ──código de acesso──▶ Worker (Cloudflare) ──chaves�
    npx wrangler secret put PLUGGY_CLIENT_ID
    npx wrangler secret put PLUGGY_CLIENT_SECRET
    npx wrangler secret put PLUGGY_ITEM_IDS     # ids separados por vírgula
-   npx wrangler secret put CODIGO_APP          # mínimo 16 caracteres; você vai digitar no app
+   npx wrangler secret put CODIGO_APP          # mínimo 12 caracteres; você vai digitar no app
    ```
 
 5. **No app**: Ajustes → Banco → Conectar. Informe o endereço do Worker

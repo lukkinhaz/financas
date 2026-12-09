@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   dataLocal, converterTransacao, regraFatura, mesPelaRegra, mesesDasFaturas, avisoDoItem,
 } from '../servidor/pluggy.js';
-import worker, { esquecerChave } from '../servidor/worker.js';
+import worker, { esquecerChave, Tentativas } from '../servidor/worker.js';
 import { transacaoValida } from '../js/banco.js';
 
 const BANCO = { id: 'acc-1', type: 'BANK', subtype: 'CHECKING_ACCOUNT', name: 'Conta Corrente' };
@@ -137,6 +137,43 @@ test('worker: recusa código errado, origem estranha e servidor mal configurado'
   const curto = await worker.fetch(new Request('https://srv.workers.dev/status', { headers: { Authorization: 'Bearer curto' } }), { ...ENV, CODIGO_APP: 'curto' });
   assert.equal(curto.status, 401);
   assert.deepEqual(chamadas, [], 'nada chega na Pluggy sem autorização');
+});
+
+function tentativasFalsas() {
+  const objetos = new Map();
+  return {
+    idFromName: (nome) => nome,
+    get(id) {
+      if (!objetos.has(id)) {
+        const m = new Map();
+        const estado = { storage: { get: async (k) => m.get(k), put: async (k, v) => { m.set(k, v); } } };
+        objetos.set(id, new Tentativas(estado));
+      }
+      const obj = objetos.get(id);
+      return { fetch: (url, opcoes = {}) => obj.fetch(new Request(url, opcoes)) };
+    },
+  };
+}
+
+test('worker: 10 códigos errados bloqueiam o endereço, mesmo com o código certo; outro endereço segue livre', async () => {
+  const env = { ...ENV, TENTATIVAS: tentativasFalsas() };
+  const pedirComo = (ip, codigo) => worker.fetch(new Request('https://srv.workers.dev/status', {
+    headers: { Authorization: `Bearer ${codigo}`, Origin: 'https://lukkinhaz.github.io', 'CF-Connecting-IP': ip },
+  }), env);
+  for (let i = 0; i < 10; i++) assert.equal((await pedirComo('1.1.1.1', 'errado-errado-errado')).status, 401);
+  const r = await pedirComo('1.1.1.1', ENV.CODIGO_APP);
+  assert.equal(r.status, 429);
+  assert.match((await r.json()).erro, /15 minutos/);
+  assert.equal((await pedirComo('2.2.2.2', ENV.CODIGO_APP)).status, 200);
+});
+
+test('worker: poucos erros não bloqueiam', async () => {
+  const env = { ...ENV, TENTATIVAS: tentativasFalsas() };
+  const pedirComo = (codigo) => worker.fetch(new Request('https://srv.workers.dev/status', {
+    headers: { Authorization: `Bearer ${codigo}`, Origin: 'https://lukkinhaz.github.io', 'CF-Connecting-IP': '3.3.3.3' },
+  }), env);
+  for (let i = 0; i < 9; i++) await pedirComo('errado-errado-errado');
+  assert.equal((await pedirComo(ENV.CODIGO_APP)).status, 200);
 });
 
 test('worker: preflight CORS só para a origem do app', async () => {

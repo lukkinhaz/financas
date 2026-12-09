@@ -21,7 +21,7 @@ test('endereço: só https (ou http local), sem senha, busca ou âncora', () => 
   assert.equal(enderecoValido('x.dev'), null);
 });
 
-test('código precisa ter pelo menos 16 caracteres', () => {
+test('código precisa ter pelo menos 12 caracteres', () => {
   assert.ok(codigoValido(CODIGO));
   assert.ok(!codigoValido('curto'));
 });

@@ -2,7 +2,9 @@
 // Guarda as chaves da Pluggy (o app nunca as vê) e só responde a quem tem o código de acesso do app.
 //
 // Segredos (wrangler secret put): PLUGGY_CLIENT_ID, PLUGGY_CLIENT_SECRET, PLUGGY_ITEM_IDS (ids separados
-// por vírgula), CODIGO_APP (código de acesso digitado no app, mínimo 16 caracteres).
+// por vírgula), CODIGO_APP (código de acesso digitado no app, mínimo 12 caracteres).
+// Proteção contra tentativas (Durable Object TENTATIVAS, um por endereço IP): depois de 10 códigos
+// errados em 10 minutos, o endereço fica bloqueado por 15 minutos. Torna inviável adivinhar o código.
 // Variável (wrangler.toml): ORIGENS (endereços do app, separados por vírgula).
 //
 // Rotas (todas exigem "Authorization: Bearer <CODIGO_APP>"):
@@ -16,10 +18,47 @@ import {
 
 const API = 'https://api.pluggy.ai';
 const MAX_DIAS = 90;
+const MIN_CODIGO = 12;
 const MAX_PAGINAS = 6;
 const CHAVE_VALE_MS = 100 * 60 * 1000; // a apiKey da Pluggy vale 2 h; renova antes
 
+const MAX_ERROS = 10;
+const JANELA_MS = 10 * 60 * 1000;
+const BLOQUEIO_MS = 15 * 60 * 1000;
+
 let chaveEmCache = null;
+
+/**
+ * Contador de códigos errados de um endereço IP (Durable Object: uma instância por IP, contagem exata).
+ * GET https://t/bloqueado → { bloqueado }; POST https://t/erro → registra um erro.
+ */
+export class Tentativas {
+  constructor(estado) {
+    this.armazenamento = estado.storage;
+  }
+
+  async fetch(request) {
+    const agora = Date.now();
+    const ate = (await this.armazenamento.get('ate')) ?? 0;
+    if (request.method === 'POST') {
+      const erros = ((await this.armazenamento.get('erros')) ?? []).filter((t) => t > agora - JANELA_MS);
+      erros.push(agora);
+      if (erros.length >= MAX_ERROS) {
+        await this.armazenamento.put('ate', agora + BLOQUEIO_MS);
+        await this.armazenamento.put('erros', []);
+      } else {
+        await this.armazenamento.put('erros', erros);
+      }
+    }
+    return new Response(JSON.stringify({ bloqueado: ate > agora }), { headers: { 'Content-Type': 'application/json' } });
+  }
+}
+
+function contador(request, env) {
+  if (!env.TENTATIVAS) return null;
+  const ip = request.headers.get('CF-Connecting-IP') ?? 'sem-ip';
+  return env.TENTATIVAS.get(env.TENTATIVAS.idFromName(ip));
+}
 
 /** Só para os testes: esquece a apiKey guardada. */
 export function esquecerChave() {
@@ -75,7 +114,7 @@ async function iguais(a, b) {
 
 async function autorizado(request, env) {
   const codigo = String(env.CODIGO_APP ?? '');
-  if (codigo.length < 16) return false; // servidor mal configurado: recusa tudo
+  if (codigo.length < MIN_CODIGO) return false; // servidor mal configurado: recusa tudo
   const m = /^Bearer (.+)$/.exec(request.headers.get('Authorization') ?? '');
   if (!m) return false;
   return iguais(m[1], codigo);
@@ -206,7 +245,13 @@ export default {
 
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cabecalhosCors(origem) });
     if (request.method !== 'GET') return json({ erro: 'Método não permitido.' }, 405, origem);
-    if (!(await autorizado(request, env))) return json({ erro: 'Código de acesso inválido.' }, 401, origem);
+    const tentativas = contador(request, env);
+    const bloqueado = () => json({ erro: 'Muitas tentativas erradas. Espere 15 minutos e tente de novo.' }, 429, origem);
+    if (tentativas && (await (await tentativas.fetch('https://t/bloqueado')).json()).bloqueado) return bloqueado();
+    if (!(await autorizado(request, env))) {
+      if (tentativas) await tentativas.fetch('https://t/erro', { method: 'POST' });
+      return json({ erro: 'Código de acesso inválido.' }, 401, origem);
+    }
 
     const url = new URL(request.url);
     const hoje = hojeNoBrasil();

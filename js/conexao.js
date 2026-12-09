@@ -19,7 +19,7 @@ export function enderecoValido(texto) {
 }
 
 export function codigoValido(texto) {
-  return typeof texto === 'string' && texto.length >= 16 && texto.length <= 200;
+  return typeof texto === 'string' && texto.length >= 12 && texto.length <= 200;
 }
 
 export function lerConexao(storage = globalThis.localStorage) {

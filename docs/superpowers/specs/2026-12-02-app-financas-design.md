@@ -411,8 +411,10 @@ app (iPhone) ──código de acesso──▶ servidor (Cloudflare Worker, pasta
 ```
 
 - As chaves da Pluggy (Client ID/Secret) e os ids das conexões ficam só como segredos do Worker. O app nunca as vê.
-- O app fala com o servidor com um **código de acesso** (mínimo 16 caracteres), guardado só no aparelho, na chave
+- O app fala com o servidor com um **código de acesso** (mínimo 12 caracteres), guardado só no aparelho, na chave
   `financas.banco` do localStorage, **fora dos dados** (não vai para o backup).
+- Depois de 10 códigos errados em 10 minutos, o endereço IP fica bloqueado por 15 minutos (contador exato num
+  Durable Object por IP; o limitador nativo da Cloudflare é aproximado e não bloqueou nos testes).
 - O servidor só aceita chamadas das origens em `ORIGENS` (CORS), compara o código em tempo constante, responde com
   `Cache-Control: no-store` e não registra transações. Busca no máximo 90 dias.
 - O service worker não intercepta chamadas a outras origens (o servidor vai sempre direto para a rede).

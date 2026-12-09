@@ -49,7 +49,7 @@ export function abrirFormConexao(ctx) {
   });
   const entradaCodigo = h('input', {
     type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
-    placeholder: atual ? 'deixe vazio para manter o atual' : 'mínimo 16 caracteres',
+    placeholder: atual ? 'deixe vazio para manter o atual' : 'mínimo 12 caracteres',
   });
   const cEndereco = campo('Endereço do servidor', entradaEndereco);
   const cCodigo = campo('Código de acesso', entradaCodigo, 'O mesmo cadastrado no servidor. Fica guardado só neste aparelho e não vai para o backup.');
@@ -69,7 +69,7 @@ export function abrirFormConexao(ctx) {
     const endereco = enderecoValido(entradaEndereco.value);
     const codigo = entradaCodigo.value || atual?.codigo || '';
     cEndereco.erro(endereco ? '' : 'Informe um endereço https:// válido.');
-    cCodigo.erro(codigoValido(codigo) ? '' : 'O código precisa ter pelo menos 16 caracteres.');
+    cCodigo.erro(codigoValido(codigo) ? '' : 'O código precisa ter pelo menos 12 caracteres.');
     if (!endereco || !codigoValido(codigo)) return;
     retorno.replaceChildren();
     botaoSalvar.disabled = true;

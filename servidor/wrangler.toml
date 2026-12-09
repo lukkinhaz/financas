@@ -7,6 +7,15 @@ workers_dev = true
 [vars]
 ORIGENS = "https://lukkinhaz.github.io"
 
+# Contador exato de códigos errados por endereço IP (10 erros em 10 min → bloqueio de 15 min).
+[[durable_objects.bindings]]
+name = "TENTATIVAS"
+class_name = "Tentativas"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Tentativas"]
+
 # Segredos (NUNCA neste arquivo). Cadastre com:
 #   npx wrangler secret put PLUGGY_CLIENT_ID
 #   npx wrangler secret put PLUGGY_CLIENT_SECRET
