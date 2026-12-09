@@ -25,6 +25,7 @@ const CHAVE_VALE_MS = 100 * 60 * 1000; // a apiKey da Pluggy vale 2 h; renova an
 const MAX_ERROS = 10;
 const JANELA_MS = 10 * 60 * 1000;
 const BLOQUEIO_MS = 15 * 60 * 1000;
+const RODADA_CONTADOR = 2;
 
 let chaveEmCache = null;
 
@@ -57,7 +58,8 @@ export class Tentativas {
 function contador(request, env) {
   if (!env.TENTATIVAS) return null;
   const ip = request.headers.get('CF-Connecting-IP') ?? 'sem-ip';
-  return env.TENTATIVAS.get(env.TENTATIVAS.idFromName(ip));
+  // Trocar RODADA_CONTADOR zera todos os bloqueios (contadores novos).
+  return env.TENTATIVAS.get(env.TENTATIVAS.idFromName(`${RODADA_CONTADOR}:${ip}`));
 }
 
 /** Só para os testes: esquece a apiKey guardada. */
