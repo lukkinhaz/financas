@@ -19,7 +19,7 @@ import { nomeCategoria, valorComSinal } from './comum.js';
 import { lerConexao } from '../conexao.js';
 import {
   abrirFormConexao, buscarDoBanco, nomeServidor, abrirConferir, resumoConferencia,
-  abrirAcertarTudo, copiaAntesDoAcerto, desfazerAcerto,
+  abrirAcertarTudo, copiaAntesDoAcerto, desfazerAcerto, abrirRecomecar,
 } from './banco.js';
 
 function linha(titulo, subtitulo, valor, onclick, classeValor = '') {
@@ -89,7 +89,9 @@ function secaoBanco(ctx) {
       linha('Buscar do banco', ultima ? `última busca: ${quando(ultima)}` : 'nenhuma busca ainda',
         null, () => buscarDoBanco(ctx)),
       linha('Conferir com o banco', textoConferencia(resumoConferencia(ctx)), null, () => abrirConferir(ctx)),
-      copia ? linha('Desfazer o último acerto', `feito em ${quando(copia.em)}`, null, () => desfazerAcerto(ctx)) : null,
+      linha('Recomeçar só com o banco', 'apaga seus lançamentos e deixa só o que está no banco',
+        null, () => abrirRecomecar(ctx)),
+      copia ? linha('Desfazer o último acerto ou recomeço', `feito em ${quando(copia.em)}`, null, () => desfazerAcerto(ctx)) : null,
       linha('Servidor', nomeServidor(conexao), null, () => abrirFormConexao(ctx))));
 }
 

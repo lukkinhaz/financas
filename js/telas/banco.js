@@ -6,7 +6,7 @@ import { saldoEm } from '../calculos.js';
 import { formatarMoeda, formatarData, formatarMes } from '../formato.js';
 import {
   prepararImportacao, aplicarImportacao, buscarDesde, mesFaturaDe, atualizarCartoes, atualizarContas, acharDuplicados, juntarPar,
-  marcarDiferentes, naoConfirmados, acertarTudo,
+  marcarDiferentes, naoConfirmados, acertarTudo, recomecarPeloBanco,
 } from '../banco.js';
 import {
   lerConexao, salvarConexao, chamarServidor, enderecoValido, codigoValido,
@@ -516,4 +516,83 @@ export async function abrirAcertarTudo(ctx) {
     h('div', { class: 'acoes importar-acoes' },
       h('button', { type: 'button', class: 'botao secundario', onclick: () => folha.fechar() }, nada ? 'OK' : 'Agora não'),
       nada ? null : h('button', { type: 'button', class: 'botao primario', onclick: aplicar }, 'Acertar tudo')));
+}
+
+// ---------- recomeçar só com o banco ----------
+
+/**
+ * Apaga todos os lançamentos e compras e deixa só o que está no banco (últimos 90 dias), com o saldo igual
+ * ao do banco. Mostra o resumo antes; guarda uma cópia para desfazer.
+ */
+export async function abrirRecomecar(ctx) {
+  const conexao = lerConexao();
+  if (!conexao) {
+    abrirFormConexao(ctx);
+    return;
+  }
+  const corpo = h('div', { class: 'importar' }, h('p', { class: 'carregando' }, 'Buscando os últimos 90 dias no banco…'));
+  const folha = abrirFolha('Recomeçar só com o banco', corpo);
+  const r = await chamarServidor(conexao, '/transacoes');
+  if (!corpo.isConnected) return;
+  if (!r.ok) {
+    trocar(corpo, faixa('erro', r.erro),
+      h('div', { class: 'acoes' },
+        h('button', { type: 'button', class: 'botao primario', onclick: () => abrirRecomecar(ctx) }, 'Tentar de novo')));
+    return;
+  }
+
+  const agora = new Date().toISOString();
+  const fixas = ctx.dados.fixas.length;
+  let manterFixas = true;
+  const simular = () => {
+    const copia = JSON.parse(JSON.stringify(ctx.dados));
+    const resumo = recomecarPeloBanco(copia, r.corpo, ctx.hoje, agora, gerarId, { manterFixas });
+    return { resumo, valido: validarDados(copia) };
+  };
+
+  const desenhar = () => {
+    const { resumo, valido } = simular();
+    if (!valido.ok) {
+      trocar(corpo, faixa('erro', `Não deu para recomeçar: ${valido.erro} Nada foi alterado.`));
+      return;
+    }
+    const apagar = async () => {
+      if (!guardarCopia(ctx.dados)) {
+        const seguir = await confirmar('Não consegui guardar uma cópia para desfazer. Apagar mesmo assim?', 'Apagar');
+        if (!seguir) return;
+      }
+      ctx.substituirDados(valido.dados);
+      folha.fechar();
+      await mensagem('Pronto',
+        `Agora o app tem só o que está no banco${resumo.saldoBanco != null ? `, com saldo de ${formatarMoeda(resumo.saldoBanco)}` : ''}. `
+        + 'Daqui pra frente, lance o que for novo. Se precisar, dá para desfazer em Ajustes → Banco.');
+    };
+    const chave = h('input', {
+      type: 'checkbox', class: 'chave', checked: manterFixas,
+      onchange: () => {
+        manterFixas = chave.checked;
+        desenhar();
+      },
+    });
+    trocar(corpo,
+      h('p', { class: 'dica' }, 'Vai acontecer:'),
+      h('ul', { class: 'lista-resumo' },
+        linhaResumo(`Apagar ${plural(resumo.apagados, 'lançamento e compra que estão no app', 'lançamentos e compras que estão no app')} (os seus e os que vieram do banco antes).`),
+        linhaResumo(`Trazer de novo do banco ${plural(resumo.trazidos, 'movimento', 'movimentos')} dos últimos 90 dias, com as compras parceladas do cartão.`),
+        resumo.saldoBanco != null
+          ? linhaResumo(`Saldo de hoje: ${formatarMoeda(resumo.saldoBanco)}, igual ao banco.`)
+          : linhaResumo('O banco não informou o saldo da conta: confira o saldo inicial depois.'),
+        linhaResumo('Categorias, cartão e configurações continuam.')),
+      fixas
+        ? h('label', { class: 'importar-linha' }, chave,
+          h('span', { class: 'item-texto' },
+            h('span', { class: 'item-titulo' }, `Manter as contas fixas e o salário (${fixas})`),
+            h('span', { class: 'item-sub' }, manterFixas ? 'continuam na previsão dos próximos meses' : 'serão apagadas também')))
+        : null,
+      h('p', { class: 'dica' }, 'Antes de apagar, o app guarda uma cópia: dá para desfazer em Ajustes → Banco.'),
+      h('div', { class: 'acoes importar-acoes' },
+        h('button', { type: 'button', class: 'botao secundario', onclick: () => folha.fechar() }, 'Cancelar'),
+        h('button', { type: 'button', class: 'botao perigo', onclick: apagar }, 'Apagar e recomeçar')));
+  };
+  desenhar();
 }

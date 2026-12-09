@@ -662,3 +662,41 @@ export function acertarTudo(dados, resposta, hoje, agoraIso, gerarId) {
     semBanco: naoConfirmados(dados, hoje).length,
   };
 }
+
+// ---------- recomeçar só com o banco ----------
+
+/**
+ * Apaga todos os lançamentos e compras (seus e os importados antes) e traz de novo só o que está no banco
+ * (últimos 90 dias), com o saldo de hoje igual ao do banco. Categorias, cartão e previsão ficam. Contas fixas
+ * ficam se `manterFixas`. Mexe em `dados` (use uma cópia). Devolve
+ * { apagados, trazidos, fixasApagadas, saldoBanco }.
+ */
+export function recomecarPeloBanco(dados, resposta, hoje, agoraIso, gerarId, { manterFixas = true } = {}) {
+  const apagados = dados.lancamentos.length + dados.comprasCartao.length;
+  const fixasApagadas = manterFixas ? 0 : dados.fixas.length;
+  dados.lancamentos = [];
+  dados.comprasCartao = [];
+  if (!manterFixas) dados.fixas = [];
+  dados.banco = {
+    ...estadoBanco(dados), importados: [], compras: [], diferentes: [], ultimaBusca: null,
+  };
+  atualizarCartoes(dados, resposta?.cartoes, agoraIso);
+  atualizarContas(dados, resposta?.contas, agoraIso);
+
+  const transacoes = Array.isArray(resposta?.transacoes) ? resposta.transacoes : [];
+  const lista = prepararImportacao(dados, transacoes);
+  for (const r of lista) {
+    if (r.incluir && !categoriaExiste(dados, r.categoriaId, r.transacao.tipo)) r.categoriaId = categoriaPadrao(dados, r.transacao.tipo);
+  }
+  const { novos } = aplicarImportacao(dados, lista, gerarId, agoraIso);
+
+  // Saldo: começa no primeiro dia buscado, com o valor que deixa o saldo de hoje igual ao do banco.
+  const desde = typeof resposta?.desde === 'string' && dataValida(resposta.desde) && resposta.desde <= hoje
+    ? resposta.desde : somarDias(hoje, -90);
+  const comparacao = comparacaoSaldo(dados, hoje);
+  if (comparacao) {
+    dados.saldoInicial = { valor: 0, data: desde };
+    acertarSaldo(dados, comparacao.banco, hoje);
+  }
+  return { apagados, trazidos: novos, fixasApagadas, saldoBanco: comparacao?.banco ?? null };
+}

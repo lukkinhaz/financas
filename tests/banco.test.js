@@ -5,7 +5,7 @@ import {
   sugerirCategoria, prepararImportacao, aplicarImportacao, buscarDesde, transacaoValida,
   normalizarDescricao, mesFaturaDe, semMarcaDeParcela, pontuacao, acharDuplicados, juntarPar,
   marcarDiferentes, naoConfirmados, atualizarCartoes, atualizarContas, comparacaoSaldo, acertarSaldo,
-  acertarTudo, parcelasEmAberto,
+  acertarTudo, parcelasEmAberto, recomecarPeloBanco,
 } from '../js/banco.js';
 
 let seq = 0;
@@ -480,4 +480,42 @@ test('acertar tudo: junta, confirma, inclui o que falta e deixa o saldo igual ao
   const r2 = acertarTudo(d, resposta, '2026-12-09', agora, novoId);
   assert.deepEqual([r2.juntados, r2.confirmados, r2.novos], [0, 0, 0], 'rodar de novo não muda nada');
   assert.equal(saldoEm(d, '2026-12-09'), 7068);
+});
+
+test('recomeçar só com o banco: apaga tudo que estava, traz o banco e o saldo fica igual ao do banco', async () => {
+  const { saldoEm } = await import('../js/calculos.js');
+  const d = dadosPadrao();
+  d.saldoInicial = { valor: 99999, data: '2026-10-01' };
+  d.comprasCartao.push(divida());
+  d.lancamentos.push(
+    { id: 'm1', tipo: 'gasto', valor: 4990, data: '2026-12-01', categoriaId: 'alimentacao-fora', descricao: 'Pizza' },
+    { id: 'b1', tipo: 'gasto', valor: 4990, data: '2026-12-02', categoriaId: 'outros-gasto', descricao: 'PIZZARIA', importado: true },
+  );
+  d.fixas.push({ id: 'f1', tipo: 'entrada', descricao: 'Salário', valor: 300000, dia: 5, categoriaId: 'salario', inicio: '2026-01', fim: null });
+  d.banco.importados = ['b1-banco'];
+  const agora = new Date(2026, 11, 9, 10, 0).toISOString();
+  const resposta = {
+    desde: '2026-09-10',
+    transacoes: [
+      tx({ id: 'b1-banco', descricao: 'PIZZARIA', valor: 4990, data: '2026-12-02' }),
+      tx({ id: 'x1', descricao: 'Padaria', valor: 1500, data: '2026-12-03' }),
+      tx({ id: 'tr', descricao: 'Transferência', categoriaBanco: 'Same person transfer', valor: 5000, data: '2026-12-04' }),
+    ],
+    contas: [{ nome: 'Conta', saldo: 7068 }],
+    cartoes: [],
+  };
+  const sem = JSON.parse(JSON.stringify(d));
+  const r = recomecarPeloBanco(d, resposta, '2026-12-09', agora, novoId);
+  assert.deepEqual([r.apagados, r.trazidos, r.fixasApagadas, r.saldoBanco], [3, 2, 0, 7068]);
+  assert.deepEqual(d.lancamentos.map((l) => l.descricao).sort(), ['PIZZARIA', 'Padaria']);
+  assert.ok(d.lancamentos.every((l) => l.importado));
+  assert.equal(d.comprasCartao.length, 0);
+  assert.equal(d.fixas.length, 1, 'fixas ficam por padrão');
+  assert.equal(d.saldoInicial.data, '2026-09-10');
+  assert.equal(saldoEm(d, '2026-12-09'), 7068);
+  assert.ok(validarDados(JSON.parse(JSON.stringify(d))).ok);
+
+  const r2 = recomecarPeloBanco(sem, resposta, '2026-12-09', agora, novoId, { manterFixas: false });
+  assert.deepEqual([r2.fixasApagadas, sem.fixas.length], [1, 0]);
+  assert.equal(saldoEm(sem, '2026-12-09'), 7068);
 });
