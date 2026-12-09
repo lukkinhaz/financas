@@ -1,7 +1,8 @@
 name = "financas-banco"
 main = "worker.js"
 compatibility_date = "2026-12-01"
-workers_dev = true
+# Desligado em 09/12/2026 (sistema arquivado). Para religar, volte para true e rode "npx wrangler@4 deploy".
+workers_dev = false
 
 # Endereços de onde o app pode chamar o servidor (separados por vírgula).
 [vars]
