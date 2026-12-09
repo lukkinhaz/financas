@@ -776,7 +776,8 @@ dialog::backdrop { background: rgba(10, 10, 30, 0.45); }
   font-weight: 600;
 }
 /* checkbox vira chave liga/desliga */
-.campo-check input {
+.campo-check input,
+input.chave {
   -webkit-appearance: none;
   appearance: none;
   flex: none;
@@ -788,7 +789,8 @@ dialog::backdrop { background: rgba(10, 10, 30, 0.45); }
   background: var(--superficie-2);
   transition: background 0.2s;
 }
-.campo-check input::after {
+.campo-check input::after,
+input.chave::after {
   content: "";
   position: absolute;
   top: 3px;
@@ -800,9 +802,47 @@ dialog::backdrop { background: rgba(10, 10, 30, 0.45); }
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
   transition: transform 0.2s;
 }
-.campo-check input:checked { background: var(--primaria); }
-.campo-check input:checked::after { transform: translateX(18px); }
-.campo-check input:focus-visible { outline: 2px solid var(--primaria); outline-offset: 2px; }
+.campo-check input:checked, input.chave:checked { background: var(--primaria); }
+.campo-check input:checked::after, input.chave:checked::after { transform: translateX(18px); }
+.campo-check input:focus-visible, input.chave:focus-visible { outline: 2px solid var(--primaria); outline-offset: 2px; }
+input.chave:disabled { opacity: 0.4; }
+
+/* ---------- buscar do banco ---------- */
+
+.botao-banco {
+  align-self: center;
+  padding: 8px 16px;
+  border: none;
+  border-radius: 999px;
+  background: var(--primaria-suave);
+  color: var(--primaria);
+  font-size: 14px;
+  font-weight: 700;
+}
+.importar .carregando, .importar .vazio { text-align: center; color: var(--texto-suave); padding: 24px 0 8px; }
+.importar-lista { padding: 2px 12px; }
+.importar-item { padding: 10px 0; display: flex; flex-direction: column; gap: 6px; }
+.importar-lista li + li { border-top: 1px solid var(--borda); }
+.importar-linha { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.importar-linha .valor { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.importar-item.desligado .item-texto, .importar-item.desligado .valor { opacity: 0.5; }
+.importar-categoria {
+  margin-left: 56px;
+  padding: 7px 10px;
+  border: 1px solid var(--borda);
+  border-radius: 10px;
+  background: var(--superficie-2);
+  color: var(--texto);
+  font-size: 14px;
+}
+.importar-item.desligado .importar-categoria { opacity: 0.5; }
+.importar-nota { margin: 0 0 0 56px; color: var(--texto-suave); font-size: 12.5px; }
+.importar-acoes {
+  position: sticky;
+  bottom: 0;
+  padding: 10px 0 calc(6px + env(safe-area-inset-bottom));
+  background: var(--fundo);
+}
 
 .segmentado {
   display: flex;

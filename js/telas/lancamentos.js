@@ -7,6 +7,8 @@ import { formatarMoeda, formatarMesLongo, formatarDiaLista } from '../formato.js
 import { abrirFormLancamento, abrirFormFixa } from './formularios.js';
 import { capitalizar, nomeCategoria, valorComSinal, botaoLink } from './comum.js';
 import { iconeCategoria } from './icones.js';
+import { lerConexao } from '../conexao.js';
+import { buscarDoBanco } from './banco.js';
 
 function marcador(m) {
   if (m.origem === 'fixa') return h('span', { class: 'marcador' }, 'fixa');
@@ -58,6 +60,9 @@ export function telaLancamentos(ctx) {
         ctx.ui.mesLancamentos = null;
         ctx.redesenhar();
       }))
+      : null,
+    lerConexao()
+      ? h('button', { type: 'button', class: 'botao-banco', onclick: () => buscarDoBanco(ctx) }, '⟳ Buscar do banco')
       : null,
     h('div', { class: 'totais' },
       h('div', { class: 'total' }, h('span', {}, 'Entradas'), h('strong', { class: 'entrada' }, formatarMoeda(resumo.entradas))),

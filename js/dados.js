@@ -9,6 +9,7 @@ export const MAX_PARCELAS = 60;
 const FORMAS = ['cartao', 'outro'];
 const MODOS_ESTIMATIVA = ['auto', 'fixo', 'nenhum'];
 const SETE_DIAS_MS = 7 * 24 * 60 * 60 * 1000;
+export const MAX_IDS_BANCO = 3000;
 
 const CATEGORIAS_PADRAO = [
   ['mercado', 'Mercado', 'gasto'],
@@ -35,6 +36,7 @@ export function dadosPadrao() {
     comprasCartao: [],
     fixas: [],
     estimativa: { modo: 'auto', valor: null },
+    banco: { importados: [], compras: [], ultimaBusca: null },
     ultimoBackup: null,
   };
 }
@@ -54,6 +56,9 @@ const inteiroPositivo = (x) => Number.isSafeInteger(x) && x > 0;
 const inteiroEntre = (x, min, max) => Number.isInteger(x) && x >= min && x <= max;
 const textoNaoVazio = (x) => typeof x === 'string' && x.trim() !== '';
 const TIPOS = ['gasto', 'entrada'];
+
+/** Marca de "veio do banco" (só guardada quando verdadeira). */
+const importado = (x) => (x.importado === true ? { importado: true } : {});
 
 function texto(x, onde) {
   if (x == null) return '';
@@ -112,7 +117,7 @@ function normalizar(obj) {
     if (!categoriaOk(l.categoriaId, l.tipo)) falha(`${onde}: categoria inválida.`);
     return {
       id: l.id, tipo: l.tipo, valor: l.valor, data: l.data,
-      categoriaId: l.categoriaId, descricao: texto(l.descricao, onde),
+      categoriaId: l.categoriaId, descricao: texto(l.descricao, onde), ...importado(l),
     };
   });
 
@@ -130,7 +135,7 @@ function normalizar(obj) {
     return {
       id: c.id, valorTotal: c.valorTotal, parcelas: c.parcelas, primeiraParcela: c.primeiraParcela,
       dataCompra: c.dataCompra, categoriaId: c.categoriaId, descricao: texto(c.descricao, onde),
-      forma, dia: forma === 'outro' ? c.dia : null,
+      forma, dia: forma === 'outro' ? c.dia : null, ...importado(c),
     };
   });
 
@@ -150,6 +155,19 @@ function normalizar(obj) {
     };
   });
 
+  // Importação do banco (versão 1.3, opcional): ids já vistos, para não importar duas vezes.
+  let banco = { importados: [], compras: [], ultimaBusca: null };
+  if (obj.banco != null) {
+    const b = obj.banco;
+    const ids = (x) => Array.isArray(x) && x.length <= MAX_IDS_BANCO
+      && x.every((i) => typeof i === 'string' && i.length > 0 && i.length <= 120);
+    if (!ehObjeto(b) || !ids(b.importados) || !ids(b.compras)) falha('Dados da importação do banco inválidos.');
+    if (b.ultimaBusca != null && (typeof b.ultimaBusca !== 'string' || Number.isNaN(Date.parse(b.ultimaBusca)))) {
+      falha('Data da última busca no banco inválida.');
+    }
+    banco = { importados: [...b.importados], compras: [...b.compras], ultimaBusca: b.ultimaBusca ?? null };
+  }
+
   let ultimoBackup = null;
   if (obj.ultimoBackup != null) {
     if (typeof obj.ultimoBackup !== 'string' || Number.isNaN(Date.parse(obj.ultimoBackup))) {
@@ -161,7 +179,7 @@ function normalizar(obj) {
   return {
     versao: VERSAO, saldoInicial,
     cartao: { diaVencimento: obj.cartao.diaVencimento, limite: obj.cartao.limite ?? null },
-    categorias, lancamentos, comprasCartao, fixas, estimativa, ultimoBackup,
+    categorias, lancamentos, comprasCartao, fixas, estimativa, banco, ultimoBackup,
   };
 }
 

@@ -400,3 +400,55 @@ A versão dos dados continua `1`. A versão 1.1 do app, se abrir um backup da 1.
 
 Marcar conta como paga, data de fechamento da fatura, mais de um cartão ou conta, alterar um único mês de uma conta
 fixa, relatórios e metas, bloqueio por senha.
+## 15. Versão 1.3: "Buscar do banco" (Open Finance via Pluggy, 09/12/2026)
+
+Traz as transações da conta corrente e do cartão sem digitar. O usuário revisa antes de qualquer coisa entrar.
+
+### 15.1 Arquitetura
+
+```
+app (iPhone) ──código de acesso──▶ servidor (Cloudflare Worker, pasta servidor/) ──chaves──▶ Pluggy ──▶ Meu Pluggy ──▶ bancos
+```
+
+- As chaves da Pluggy (Client ID/Secret) e os ids das conexões ficam só como segredos do Worker. O app nunca as vê.
+- O app fala com o servidor com um **código de acesso** (mínimo 16 caracteres), guardado só no aparelho, na chave
+  `financas.banco` do localStorage, **fora dos dados** (não vai para o backup).
+- O servidor só aceita chamadas das origens em `ORIGENS` (CORS), compara o código em tempo constante, responde com
+  `Cache-Control: no-store` e não registra transações. Busca no máximo 90 dias.
+- O service worker não intercepta chamadas a outras origens (o servidor vai sempre direto para a rede).
+- Passo a passo de instalação e manutenção: `servidor/LEIAME.md`.
+
+### 15.2 Conversão (servidor, `servidor/pluggy.js`)
+
+- Conta (`BANK`): `DEBIT` = gasto, `CREDIT` = entrada (sem `type`, vale o sinal). Cartão (`CREDIT`): valor positivo =
+  compra, negativo = pagamento/estorno (regra documentada pela Pluggy; o `type` não é usado no cartão).
+- Datas em UTC viram data de Brasília (UTC−3); meia-noite UTC exata é tratada como "só a data".
+- Mês da fatura: o vencimento da fatura (`billId` → `/bills`); senão, a regra de fechamento da conta
+  (`balanceCloseDate`/`balanceDueDate`; compra no dia do fechamento vai para a seguinte); senão o app usa o próximo
+  vencimento do cartão a partir da data.
+- Compra parcelada ganha um `idCompra` (resumo SHA-256 de conta + data da compra + nº de parcelas + descrição sem
+  "parc n/N"), igual em todas as parcelas.
+
+### 15.3 Revisão e importação (app, `js/banco.js`, testado em `tests/banco.test.js`)
+
+- Some da lista: o que já foi importado ou descartado (ids guardados) e parcelas de compra que o app já tem (mesmo
+  `idCompra`, ou compra no cartão com mesma descrição, mesmo nº de parcelas e parcela no mesmo mês).
+- Vem desmarcado, com o motivo: pendente (não pode marcar; volta quando o banco confirmar), crédito no cartão,
+  pagamento de fatura na conta, transferência entre contas/investimento, parece uma conta fixa cadastrada (mesmo
+  tipo, valor ±5% ou R$ 1, dia ±5) e parece lançado à mão (mesmo valor, ±3 dias; cada lançamento casa uma vez só).
+- Categoria sugerida: a já usada para a mesma descrição; senão palavras-chave na descrição e na categoria da Pluggy;
+  senão "Outros".
+- Conta → lançamento. Cartão → compra no cartão com **todas** as parcelas (1ª parcela = mês da fatura − (n − 1)),
+  sem a marca "parc n/N" no nome.
+- Busca a partir de 7 dias antes da última busca (pega o que o banco confirmou atrasado); na primeira vez, 30 dias.
+
+### 15.4 Dados
+
+Campos novos, opcionais (dados e backups antigos continuam válidos):
+- `banco`: `{ "importados": [ids], "compras": [idCompra], "ultimaBusca": ISO ou null }` (até 3000 ids cada);
+- `importado: true` em lançamentos e compras que vieram do banco (mantido ao editar).
+
+### 15.5 Fora desta versão
+
+Conectar bancos de dentro do app (é pelo Meu Pluggy), busca automática em segundo plano, mais de um cartão separado
+no app, conciliar a fatura fechada com as compras lançadas.

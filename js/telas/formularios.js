@@ -328,6 +328,7 @@ export function abrirFormLancamento(ctx, item) {
 
     const id = original?.obj.id ?? gerarId();
     const descricao = cDescricao.entrada.value.trim();
+    const marca = original?.obj.importado ? { importado: true } : {};
     ctx.alterar((d) => {
       d.lancamentos = d.lancamentos.filter((x) => x.id !== id);
       d.comprasCartao = d.comprasCartao.filter((x) => x.id !== id);
@@ -336,10 +337,10 @@ export function abrirFormLancamento(ctx, item) {
           id, valorTotal: total, parcelas: n, primeiraParcela: primeiraParcelaDe(pagas, faltam, mes),
           dataCompra: data, categoriaId, descricao,
           forma: forma === 'cartao' ? 'cartao' : 'outro',
-          dia: forma === 'cartao' ? null : Number(cDia.entrada.value),
+          dia: forma === 'cartao' ? null : Number(cDia.entrada.value), ...marca,
         });
       } else {
-        d.lancamentos.push({ id, tipo, valor, data, categoriaId, descricao });
+        d.lancamentos.push({ id, tipo, valor, data, categoriaId, descricao, ...marca });
       }
     });
     folha.fechar();

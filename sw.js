@@ -1,7 +1,7 @@
 // Service worker: guarda os arquivos do app para funcionar sem internet.
 // Ao mudar qualquer arquivo do app, aumente a versão aqui E em js/app.js (VERSAO_APP).
 
-const CACHE = 'financas-1.2.0';
+const CACHE = 'financas-1.3.0';
 
 const ARQUIVOS = [
   './',
@@ -10,13 +10,16 @@ const ARQUIVOS = [
   './css/style.css',
   './js/app.js',
   './js/backup.js',
+  './js/banco.js',
   './js/calculos.js',
+  './js/conexao.js',
   './js/dados.js',
   './js/datas.js',
   './js/formato.js',
   './js/projecao.js',
   './js/ui.js',
   './js/telas/ajustes.js',
+  './js/telas/banco.js',
   './js/telas/cartao.js',
   './js/telas/comum.js',
   './js/telas/diario.js',
@@ -45,6 +48,8 @@ self.addEventListener('activate', (evento) => {
 
 self.addEventListener('fetch', (evento) => {
   if (evento.request.method !== 'GET') return;
+  // Só os arquivos do próprio app passam pelo cache; o servidor do banco vai direto para a rede.
+  if (new URL(evento.request.url).origin !== self.location.origin) return;
   evento.respondWith(
     caches.match(evento.request, { ignoreSearch: true })
       .then((resposta) => resposta || fetch(evento.request)),

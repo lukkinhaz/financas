@@ -16,6 +16,8 @@ function textoEstimativa(dados) {
   return 'estimar pela média dos meses anteriores';
 }
 import { nomeCategoria, valorComSinal } from './comum.js';
+import { lerConexao } from '../conexao.js';
+import { abrirFormConexao, buscarDoBanco, nomeServidor } from './banco.js';
 
 function linha(titulo, subtitulo, valor, onclick, classeValor = '') {
   return h('li', {},
@@ -60,6 +62,21 @@ async function importar(ctx) {
   if (ok) ctx.substituirDados(r.dados);
 }
 
+function secaoBanco(ctx) {
+  const conexao = lerConexao();
+  if (!conexao) {
+    return secao('Banco (Open Finance)',
+      h('p', { class: 'dica' }, 'Traga as transações da sua conta e do cartão sem digitar. Você revisa antes de entrar.'),
+      botaoAdicionar('Conectar ao banco', () => abrirFormConexao(ctx)));
+  }
+  const ultima = ctx.dados.banco?.ultimaBusca;
+  return secao('Banco (Open Finance)',
+    h('ul', { class: 'lista cartao' },
+      linha('Buscar do banco', ultima ? `última busca: ${quando(ultima)}` : 'nenhuma busca ainda',
+        null, () => buscarDoBanco(ctx)),
+      linha('Servidor', nomeServidor(conexao), null, () => abrirFormConexao(ctx))));
+}
+
 export function telaAjustes(ctx) {
   const { dados } = ctx;
   const saldo = dados.saldoInicial;
@@ -97,6 +114,8 @@ export function telaAjustes(ctx) {
         linha('Vencimento e limite',
           `dia ${dados.cartao.diaVencimento} de cada mês · ${dados.cartao.limite ? `limite ${formatarMoeda(dados.cartao.limite)}` : 'sem limite informado'}`,
           null, () => abrirFormCartao(ctx)))),
+
+    secaoBanco(ctx),
 
     secao('Previsão',
       h('ul', { class: 'lista cartao' },

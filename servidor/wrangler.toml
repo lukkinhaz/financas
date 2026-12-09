@@ -1,0 +1,14 @@
+name = "financas-banco"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# Endereços de onde o app pode chamar o servidor (separados por vírgula).
+[vars]
+ORIGENS = "https://lukkinhaz.github.io"
+
+# Segredos (NUNCA neste arquivo). Cadastre com:
+#   npx wrangler secret put PLUGGY_CLIENT_ID
+#   npx wrangler secret put PLUGGY_CLIENT_SECRET
+#   npx wrangler secret put PLUGGY_ITEM_IDS
+#   npx wrangler secret put CODIGO_APP
