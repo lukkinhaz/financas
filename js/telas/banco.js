@@ -1,11 +1,12 @@
 // "Buscar do banco": conectar ao servidor, buscar as transações e revisar antes de importar.
 
 import { h, abrirFolha, mensagem, confirmar } from '../ui.js';
-import { gerarId } from '../dados.js';
+import { gerarId, validarDados } from '../dados.js';
+import { saldoEm } from '../calculos.js';
 import { formatarMoeda, formatarData, formatarMes } from '../formato.js';
 import {
   prepararImportacao, aplicarImportacao, buscarDesde, mesFaturaDe, atualizarCartoes, atualizarContas, acharDuplicados, juntarPar,
-  marcarDiferentes, naoConfirmados,
+  marcarDiferentes, naoConfirmados, acertarTudo,
 } from '../banco.js';
 import {
   lerConexao, salvarConexao, chamarServidor, enderecoValido, codigoValido,
@@ -122,10 +123,11 @@ function itemRevisao(ctx, r, aoMudar) {
   const t = r.transacao;
   const ehCompra = t.conta === 'cartao' && t.tipo === 'gasto';
   const n = t.cartao?.totalParcelas ?? 1;
-  const confirma = Boolean(r.par || r.fixa);
+  const confirma = Boolean(r.par || r.fixa || r.parcela);
   const titulo = r.par
     ? (r.par.descricao || nomeCategoria(ctx.dados, r.categoriaId))
-    : r.fixa ? r.fixa.descricao : (t.descricao || '(sem descrição)');
+    : r.fixa ? r.fixa.descricao
+      : r.parcela ? (r.parcela.descricao || nomeCategoria(ctx.dados, r.categoriaId)) : (t.descricao || '(sem descrição)');
   const chave = h('input', {
     type: 'checkbox', class: 'chave', checked: r.incluir, disabled: r.pendente,
     'aria-label': confirma ? `Juntar ${titulo} com o banco` : `Importar ${titulo} de ${formatarMoeda(t.valor)}`,
@@ -152,6 +154,10 @@ function itemRevisao(ctx, r, aoMudar) {
     const igual = valorBanco === r.par.valor && r.par.data === (ehCompra && n > 1 ? (t.cartao.dataCompra ?? t.data) : t.data);
     notas.push(igual ? `${seu} Confirmado pelo banco.` : `${seu} Fica o valor e a data do banco.`);
     notas.push('Desligue se forem coisas diferentes: aí o do banco entra como novo.');
+  } else if (r.parcela) {
+    const p = r.parcela;
+    notas.push(`Parcela ${p.n}/${p.total} de ${formatarMoeda(p.valor)}, prevista para ${ddmm(p.data)}. Fica paga com a data e o valor do banco.`);
+    notas.push('Desligue se forem coisas diferentes: aí o do banco entra como novo.');
   } else if (r.fixa) {
     notas.push(`É a conta fixa "${r.fixa.descricao}" deste mês (${formatarMoeda(r.fixa.valor)}). Nada novo entra.`);
     notas.push('Desligue se for outro gasto: aí entra como novo.');
@@ -169,7 +175,7 @@ function itemRevisao(ctx, r, aoMudar) {
           ehCompra && n > 1 ? h('span', { class: 'marcador parcela' }, `${t.cartao.parcela}/${n}`) : null),
         h('span', { class: 'item-sub' }, sub.join(' · '))),
       h('span', { class: `valor ${t.tipo}` }, valorComSinal(t.tipo, t.valor))),
-    r.pendente || r.fixa ? null : categoria,
+    r.pendente || r.fixa || r.parcela ? null : categoria,
     notas.map((texto) => h('p', { class: 'importar-nota' }, texto)));
   return li;
 }
@@ -185,7 +191,7 @@ function contarRevisao(lista) {
   let confirmados = 0;
   for (const r of lista) {
     if (r.pendente || r.atualiza) continue;
-    if (r.par || r.fixa) {
+    if (r.par || r.fixa || r.parcela) {
       if (r.incluir) confirmados++;
       else novos++;
     } else if (r.incluir) {
@@ -210,12 +216,13 @@ function telaRevisao(ctx, corpo, folha, lista, avisos, desde) {
   };
   // Compras pendentes que o banco confirmou só são atualizadas: não aparecem na revisão.
   const visiveis = lista.filter((r) => !r.atualiza);
-  const confirmam = visiveis.filter((r) => r.par || r.fixa);
-  const novos = visiveis.filter((r) => !r.par && !r.fixa && !r.motivo);
+  const confirmam = visiveis.filter((r) => r.par || r.fixa || r.parcela);
+  const novos = visiveis.filter((r) => !r.par && !r.fixa && !r.parcela && !r.motivo);
   const fora = visiveis.filter((r) => r.motivo);
 
   botao.addEventListener('click', async () => {
-    const precisam = visiveis.filter((r) => !r.pendente && !(r.fixa && r.incluir) && (r.incluir || r.par || r.fixa));
+    const precisam = visiveis.filter((r) => !r.pendente && !((r.fixa || r.parcela) && r.incluir)
+      && (r.incluir || r.par || r.fixa || r.parcela));
     const semCategoria = precisam.filter((r) => !r.categoriaId).length;
     if (semCategoria) {
       await mensagem('Falta a categoria', `${plural(semCategoria, 'item está', 'itens estão')} sem categoria.`);
@@ -293,6 +300,13 @@ export async function buscarDoBanco(ctx) {
 
 function descreverRegistro(ctx, r) {
   const o = r.obj;
+  if (r.lista === 'parcela') {
+    const p = r.parcela;
+    return {
+      titulo: p.descricao || nomeCategoria(ctx.dados, o.categoriaId),
+      sub: `parcela ${p.n}/${p.total} · prevista ${ddmm(p.data)} · ${formatarMoeda(p.valor)}`,
+    };
+  }
   const ehCompra = r.lista === 'comprasCartao';
   const valor = ehCompra ? o.valorTotal : o.valor;
   const data = ehCompra ? o.dataCompra : o.data;
@@ -307,16 +321,20 @@ function cartaoPar(ctx, par, aoResolver) {
   const banco = descreverRegistro(ctx, par.banco);
   const meu = par.tipo === 'fixa'
     ? { titulo: par.fixa.descricao, sub: `conta fixa · todo dia ${par.fixa.dia} · ${formatarMoeda(par.fixa.valor)}` }
-    : descreverRegistro(ctx, par.meu);
+    : par.tipo === 'parcela'
+      ? descreverRegistro(ctx, { lista: 'parcela', obj: {}, parcela: par.parcela })
+      : descreverRegistro(ctx, par.meu);
   const linha = (rotulo, x) => h('div', { class: 'par-linha' },
     h('span', { class: 'par-rotulo' }, rotulo),
     h('span', { class: 'item-texto' }, h('span', { class: 'item-titulo' }, x.titulo), h('span', { class: 'item-sub' }, x.sub)));
   return h('li', { class: 'par' },
-    linha(par.tipo === 'fixa' ? 'Sua fixa' : 'Você lançou', meu),
+    linha(par.tipo === 'fixa' ? 'Sua fixa' : par.tipo === 'parcela' ? 'Sua parcela' : 'Você lançou', meu),
     linha('Do banco', banco),
     h('p', { class: 'importar-nota' }, par.tipo === 'fixa'
       ? 'Juntar apaga o do banco: a conta fixa já conta todo mês.'
-      : 'Juntar mantém o seu (descrição e categoria) com o valor e a data do banco, e apaga o repetido.'),
+      : par.tipo === 'parcela'
+        ? 'Juntar marca a parcela como paga, com a data e o valor do banco, e apaga o repetido.'
+        : 'Juntar mantém o seu (descrição e categoria) com o valor e a data do banco, e apaga o repetido.'),
     h('div', { class: 'par-acoes' },
       h('button', { type: 'button', class: 'botao secundario', onclick: () => aoResolver('diferentes') }, 'São diferentes'),
       h('button', { type: 'button', class: 'botao primario', onclick: () => aoResolver('juntar') }, 'Juntar')));
@@ -380,4 +398,122 @@ export function abrirConferir(ctx) {
       h('div', { class: 'acoes' }, h('button', { type: 'button', class: 'botao secundario', onclick: () => folha.fechar() }, 'Fechar')));
   }
   desenhar();
+}
+
+// ---------- acertar tudo com o banco ----------
+
+const CHAVE_ANTES = 'financas.antes-do-acerto';
+
+/** Cópia dos dados de antes do último acerto, para desfazer: { em, dados } ou null. */
+export function copiaAntesDoAcerto() {
+  try {
+    const c = JSON.parse(localStorage.getItem(CHAVE_ANTES) ?? 'null');
+    return c && typeof c.em === 'string' && c.dados ? c : null;
+  } catch {
+    return null;
+  }
+}
+
+function guardarCopia(dados) {
+  try {
+    localStorage.setItem(CHAVE_ANTES, JSON.stringify({ em: new Date().toISOString(), dados }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function desfazerAcerto(ctx) {
+  const c = copiaAntesDoAcerto();
+  if (!c) return;
+  const ok = await confirmar('Voltar os dados para como estavam antes do último acerto com o banco? '
+    + 'O que você lançou depois do acerto se perde.', 'Desfazer');
+  if (!ok) return;
+  const r = validarDados(c.dados);
+  if (!r.ok) {
+    await mensagem('Não foi possível desfazer', `${r.erro} Nada foi alterado.`);
+    return;
+  }
+  ctx.substituirDados(r.dados);
+  try {
+    localStorage.removeItem(CHAVE_ANTES);
+  } catch {
+    // sem problema: a cópia só fica guardada
+  }
+  await mensagem('Pronto', 'Os dados voltaram para como estavam antes do acerto.');
+}
+
+function linhaResumo(texto) {
+  return h('li', {}, texto);
+}
+
+/**
+ * Busca os últimos 90 dias no banco e mostra o que o acerto vai fazer: juntar repetidos, confirmar o que
+ * você lançou (inclusive parcelas pagas por Pix), incluir o que falta e deixar o saldo igual ao do banco.
+ */
+export async function abrirAcertarTudo(ctx) {
+  const conexao = lerConexao();
+  if (!conexao) {
+    abrirFormConexao(ctx);
+    return;
+  }
+  const corpo = h('div', { class: 'importar' }, h('p', { class: 'carregando' }, 'Buscando os últimos 90 dias no banco…'));
+  const folha = abrirFolha('Acertar tudo com o banco', corpo);
+  const r = await chamarServidor(conexao, '/transacoes');
+  if (!corpo.isConnected) return;
+  if (!r.ok) {
+    trocar(corpo, faixa('erro', r.erro),
+      h('div', { class: 'acoes' },
+        h('button', { type: 'button', class: 'botao primario', onclick: () => abrirAcertarTudo(ctx) }, 'Tentar de novo')));
+    return;
+  }
+
+  const agora = new Date().toISOString();
+  const saldoAgora = saldoEm(ctx.dados, ctx.hoje);
+  const copia = JSON.parse(JSON.stringify(ctx.dados));
+  const resultado = acertarTudo(copia, r.corpo, ctx.hoje, agora, gerarId);
+  const valido = validarDados(copia);
+  if (!valido.ok) {
+    trocar(corpo, faixa('erro', `Não deu para acertar: ${valido.erro} Nada foi alterado.`));
+    return;
+  }
+  const { juntados, confirmados, novos, saldoBanco } = resultado;
+  const saldoAntes = saldoAgora;
+  const nada = !juntados && !confirmados && !novos && (saldoBanco == null || saldoAntes === saldoBanco);
+
+  const aplicar = async () => {
+    if (!guardarCopia(ctx.dados)) {
+      const seguir = await confirmar('Não consegui guardar uma cópia para desfazer. Acertar mesmo assim?', 'Acertar', { perigo: false });
+      if (!seguir) return;
+    }
+    ctx.substituirDados(valido.dados);
+    folha.fechar();
+    await mensagem('Pronto',
+      `${saldoBanco != null ? `Saldo de hoje: ${formatarMoeda(saldoBanco)}, igual ao banco. ` : ''}`
+      + 'Se algo ficou estranho, dá para desfazer em Ajustes → Banco.');
+    if (resultado.semBanco) abrirConferir(ctx);
+  };
+
+  const fazer = [];
+  if (juntados) fazer.push(linhaResumo(`Juntar ${plural(juntados, 'lançamento repetido', 'lançamentos repetidos')} (fica o seu, com valor e data do banco).`));
+  if (confirmados) fazer.push(linhaResumo(`Confirmar ${plural(confirmados, 'lançamento seu', 'lançamentos seus')} com o banco, inclusive parcelas pagas por Pix.`));
+  if (novos) fazer.push(linhaResumo(`Incluir ${plural(novos, 'movimento do banco que faltava', 'movimentos do banco que faltavam')} (categoria sugerida ou "Outros").`));
+  if (saldoBanco != null && saldoAntes !== saldoBanco) {
+    fazer.push(linhaResumo(`Saldo de hoje: de ${formatarMoeda(saldoAntes)} para ${formatarMoeda(saldoBanco)}, igual ao banco.`));
+  }
+
+  trocar(corpo,
+    (Array.isArray(r.corpo.avisos) ? r.corpo.avisos : []).filter((a) => typeof a === 'string').slice(0, 5)
+      .map((a) => faixa('alerta', a.slice(0, 200))),
+    nada
+      ? h('p', { class: 'vazio' }, 'Já está tudo certo com o banco.')
+      : [
+        h('p', { class: 'dica' }, 'O banco vale para o que já aconteceu; o app continua valendo para o que ainda vai vencer. O acerto vai:'),
+        h('ul', { class: 'lista-resumo' }, fazer),
+        h('p', { class: 'dica' }, 'Transferências entre suas contas, investimentos e o pagamento da fatura não entram '
+          + '(a fatura já conta pelas compras). Antes de salvar, o app guarda uma cópia para você poder desfazer.'),
+      ],
+    h('div', { class: 'acoes importar-acoes' },
+      h('button', { type: 'button', class: 'botao secundario', onclick: () => folha.fechar() }, nada ? 'OK' : 'Agora não'),
+      nada ? null : h('button', { type: 'button', class: 'botao primario', onclick: aplicar }, 'Acertar tudo')));
 }

@@ -473,3 +473,10 @@ no app, conciliar a fatura fechada com as compras lançadas.
 - **Compras pendentes no cartão** entram (à vista com `pendente: true`; parceladas reconhecidas pelo id da compra). Quando o banco confirma, a compra é atualizada sem duplicar e sem perguntar.
 - **Faturas fechadas:** o servidor manda o total das últimas 6 (`faturas: [{ mes, total, pagaEm? }]`). `pagaEm` = pagamento no cartão do mesmo valor nos 20 dias antes do vencimento. Fatura paga antes do vencimento (no mesmo mês) sai da conta no dia do pagamento; a tela Cartão mostra "PAGA" e o total fechado no banco quando difere.
 - O `fatura` do resumo do cartão é o saldo devedor total (inclui parcelas futuras); não é mostrado como fatura.
+
+## 18. Versão 1.5.0: "Acertar tudo com o banco" e parcelas pagas por Pix (09/12/2026)
+
+**Regra:** o banco vale para o que já aconteceu; o app vale para o que ainda vai vencer (parcelas, fixas, entradas previstas).
+
+- **Parcelas fora do cartão** (ex.: dívida com uma pessoa paga por Pix em parcelas): um Pix de saída na conta confirma a parcela em aberto mais parecida (valor a até 5% ou R$ 1; até 5 dias da data prevista, ou 10 se uma palavra do nome bate). A parcela ganha `pagamentos: [{ mes, data, valor }]` e passa a contar na data e no valor do Pix. Na revisão aparece em "Confirmam o que você lançou"; no "Conferir", repetidos já importados viram par "Sua parcela" (Juntar = marca paga e apaga o importado). Parcelas previstas há 5–35 dias sem Pix aparecem em "Ainda não apareceu no banco".
+- **Acertar tudo com o banco** (Ajustes → Banco, e no aviso de saldo do Início): busca os últimos 90 dias e, numa cópia, (1) guarda limite do cartão e saldo da conta, (2) junta os repetidos, (3) importa o que falta, confirmando o que bate com lançamentos, parcelas e fixas (o resto entra com a categoria sugerida ou "Outros"), (4) deixa o saldo de hoje igual ao do banco. Mostra o resumo antes; ao confirmar, guarda os dados de antes em `financas.antes-do-acerto` e oferece "Desfazer o último acerto" em Ajustes.

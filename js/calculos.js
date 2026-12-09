@@ -94,14 +94,18 @@ export function movimentos(dados, de = SEM_INICIO, ate) {
   for (const c of dados.comprasCartao) {
     const dia = diaDaCompra(dados, c);
     const noCartao = (c.forma ?? 'cartao') === 'cartao';
-    valorParcelas(c.valorTotal, c.parcelas).forEach((valor, i) => {
+    // Parcela fora do cartÃ£o jÃ¡ paga (o banco mostrou o Pix): conta na data e no valor do pagamento.
+    const pagamentos = new Map((c.pagamentos ?? []).map((p) => [p.mes, p]));
+    valorParcelas(c.valorTotal, c.parcelas).forEach((previsto, i) => {
       const mesParcela = somarMeses(c.primeiraParcela, i);
-      const data = (noCartao && pagas.get(mesParcela)) || dataNoMes(mesParcela, dia);
+      const pago = noCartao ? null : pagamentos.get(mesParcela);
+      const data = pago?.data ?? ((noCartao && pagas.get(mesParcela)) || dataNoMes(mesParcela, dia));
+      const valor = pago?.valor ?? previsto;
       if (!dentro(data)) return;
       lista.push({
         data, tipo: 'gasto', valor, categoriaId: c.categoriaId, descricao: c.descricao,
         origem: 'parcela', refId: c.id, parcela: i + 1, totalParcelas: c.parcelas,
-        forma: c.forma ?? 'cartao', confirmado: c.confirmado === true,
+        forma: c.forma ?? 'cartao', confirmado: c.confirmado === true || Boolean(pago),
       });
     });
   }

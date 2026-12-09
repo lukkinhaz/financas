@@ -331,7 +331,10 @@ export function abrirFormLancamento(ctx, item) {
     const marca = {
       ...(original?.obj.importado ? { importado: true } : {}),
       ...(original?.obj.confirmado ? { confirmado: true } : {}),
+      ...(original?.obj.pendente ? { pendente: true } : {}),
     };
+    // Parcelas já pagas (confirmadas pelo banco) continuam pagas ao editar uma compra fora do cartão.
+    const pagamentos = forma !== 'cartao' && original?.obj.pagamentos?.length ? { pagamentos: original.obj.pagamentos } : {};
     ctx.alterar((d) => {
       d.lancamentos = d.lancamentos.filter((x) => x.id !== id);
       d.comprasCartao = d.comprasCartao.filter((x) => x.id !== id);
@@ -340,7 +343,7 @@ export function abrirFormLancamento(ctx, item) {
           id, valorTotal: total, parcelas: n, primeiraParcela: primeiraParcelaDe(pagas, faltam, mes),
           dataCompra: data, categoriaId, descricao,
           forma: forma === 'cartao' ? 'cartao' : 'outro',
-          dia: forma === 'cartao' ? null : Number(cDia.entrada.value), ...marca,
+          dia: forma === 'cartao' ? null : Number(cDia.entrada.value), ...marca, ...pagamentos,
         });
       } else {
         d.lancamentos.push({ id, tipo, valor, data, categoriaId, descricao, ...marca });

@@ -136,10 +136,17 @@ function normalizar(obj) {
     if (!mesValido(c.primeiraParcela)) falha(`${onde}: mês da 1ª parcela inválido.`);
     if (!dataValida(c.dataCompra)) falha(`${onde}: data da compra inválida.`);
     if (!categoriaOk(c.categoriaId, 'gasto')) falha(`${onde}: categoria inválida.`);
+    // Parcelas fora do cartão que o banco mostrou pagas: { mes, data, valor }.
+    const pagamentos = c.pagamentos ?? [];
+    if (!Array.isArray(pagamentos) || pagamentos.length > MAX_PARCELAS
+      || !pagamentos.every((p) => ehObjeto(p) && mesValido(p.mes) && dataValida(p.data) && inteiroPositivo(p.valor))) {
+      falha(`${onde}: pagamentos inválidos.`);
+    }
     return {
       id: c.id, valorTotal: c.valorTotal, parcelas: c.parcelas, primeiraParcela: c.primeiraParcela,
       dataCompra: c.dataCompra, categoriaId: c.categoriaId, descricao: texto(c.descricao, onde),
       forma, dia: forma === 'outro' ? c.dia : null, ...importado(c),
+      ...(forma === 'outro' && pagamentos.length ? { pagamentos: pagamentos.map((p) => ({ mes: p.mes, data: p.data, valor: p.valor })) } : {}),
     };
   });
 

@@ -11,7 +11,7 @@ import { telaCartao } from './telas/cartao.js';
 import { abrirFormLancamento } from './telas/formularios.js';
 import { faixa, botaoLink, capitalizar } from './telas/comum.js';
 
-const VERSAO_APP = '1.4.1';
+const VERSAO_APP = '1.5.0';
 
 const TELAS = {
   inicio: {

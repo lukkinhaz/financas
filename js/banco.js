@@ -7,8 +7,8 @@
 //                dataCompra | null, idCompra | null } }
 // Nada aqui acessa rede, tela ou armazenamento.
 
-import { somarMeses, somarDias, dataValida, mesValido, mesDe } from './datas.js';
-import { proximoVencimento, saldoEm, movimentos } from './calculos.js';
+import { somarMeses, somarDias, dataValida, mesValido, mesDe, dataNoMes } from './datas.js';
+import { proximoVencimento, saldoEm, movimentos, valorParcelas } from './calculos.js';
 
 export { MAX_IDS_BANCO as MAX_IDS_GUARDADOS } from './dados.js';
 import { MAX_IDS_BANCO } from './dados.js';
@@ -191,6 +191,59 @@ function lancamentoParecido(dados, t, usados) {
   return melhor;
 }
 
+// ---------- parcelas fora do cartão (ex.: dívida paga por Pix em parcelas) ----------
+
+/**
+ * Parcelas das suas compras parceladas fora do cartão que ainda não têm pagamento confirmado pelo banco:
+ * { compra, mes, n, data (prevista), valor, chave }.
+ */
+export function parcelasEmAberto(dados) {
+  const lista = [];
+  for (const c of dados.comprasCartao) {
+    if (c.forma !== 'outro' || c.importado) continue;
+    const pagos = new Set((c.pagamentos ?? []).map((p) => p.mes));
+    valorParcelas(c.valorTotal, c.parcelas).forEach((valor, i) => {
+      const mes = somarMeses(c.primeiraParcela, i);
+      if (pagos.has(mes)) return;
+      lista.push({ compra: c, mes, n: i + 1, data: dataNoMes(mes, c.dia), valor, chave: `parcela:${c.id}:${mes}` });
+    });
+  }
+  return lista;
+}
+
+/** Parcela em aberto que mais parece o pagamento (valor a até 5% ou R$ 1; até 5 dias, ou 10 se o nome bate). */
+function parcelaParecida(dados, ficha, usadas) {
+  if (ficha.tipo !== 'gasto' || ficha.parcelas !== 1) return null;
+  const pf = palavras(ficha.descricao);
+  let melhor = null;
+  for (const p of parcelasEmAberto(dados)) {
+    if (usadas.has(p.chave)) continue;
+    const maior = Math.max(p.valor, ficha.valor);
+    const dif = Math.abs(p.valor - ficha.valor);
+    if (dif > Math.max(100, Math.round(maior * 0.05))) continue;
+    const comum = [...palavras(p.compra.descricao)].some((x) => pf.has(x));
+    const dias = distanciaDias(p.data, ficha.data);
+    if (dias > (comum ? 10 : DIAS_CONFERENCIA)) continue;
+    const pontos = (dif / maior) * 20 + dias - (comum ? 1 : 0);
+    if (!melhor || pontos < melhor.p) melhor = { ...p, p: pontos };
+  }
+  return melhor;
+}
+
+const resumoParcela = (p) => ({
+  compraId: p.compra.id, mes: p.mes, n: p.n, total: p.compra.parcelas, descricao: p.compra.descricao,
+  valor: p.valor, data: p.data, chave: p.chave,
+});
+
+/** Marca a parcela do mês como paga, com a data e o valor do banco. */
+export function registrarPagamento(dados, compraId, mes, data, valor) {
+  const c = dados.comprasCartao.find((x) => x.id === compraId);
+  if (!c) return false;
+  c.pagamentos = [...(c.pagamentos ?? []).filter((p) => p.mes !== mes), { mes, data, valor }]
+    .sort((a, b) => (a.mes < b.mes ? -1 : 1));
+  return true;
+}
+
 /**
  * Compra no cartão ainda pendente (fatura em aberto): entra mesmo assim, marcada `pendente`, para a fatura
  * ficar certa. Quando o banco confirmar, a compra é atualizada sem duplicar.
@@ -263,7 +316,9 @@ export function prepararImportacao(dados, transacoes) {
       if (categoriaExiste(dados, jaPendente.obj.categoriaId, t.tipo)) item.categoriaId = jaPendente.obj.categoriaId;
     } else {
       const fixa = contaFixaParecida(dados, t);
-      const par = fixa ? null : lancamentoParecido(dados, t, usados);
+      let par = fixa ? null : lancamentoParecido(dados, t, usados);
+      const parcela = fixa || t.conta !== 'conta' ? null : parcelaParecida(dados, fichaDaTransacao(t), usados);
+      if (parcela && (!par || parcela.p < par.p)) par = null;
       if (fixa) {
         item.fixa = { id: fixa.id, descricao: fixa.descricao, valor: fixa.valor };
       } else if (par) {
@@ -275,6 +330,10 @@ export function prepararImportacao(dados, transacoes) {
           parcelas: par.lista === 'lancamentos' ? 1 : par.obj.parcelas,
         };
         if (categoriaExiste(dados, par.obj.categoriaId, t.tipo)) item.categoriaId = par.obj.categoriaId;
+      } else if (parcela) {
+        usados.add(parcela.chave);
+        item.parcela = resumoParcela(parcela);
+        if (categoriaExiste(dados, parcela.compra.categoriaId, t.tipo)) item.categoriaId = parcela.compra.categoriaId;
       }
     }
     lista.push(item);
@@ -433,8 +492,12 @@ export function aplicarImportacao(dados, revisadas, gerarId, agoraIso) {
       confirmados++;
       continue;
     }
-    // Item sem par nem fixa desmarcado = descartado. Par ou fixa desmarcado = são diferentes: entra como novo.
-    if (!r.par && !r.fixa && !r.incluir) continue;
+    if (r.parcela && r.incluir && registrarPagamento(dados, r.parcela.compraId, r.parcela.mes, t.data, t.valor)) {
+      confirmados++;
+      continue;
+    }
+    // Item sem par nem fixa desmarcado = descartado. Par, fixa ou parcela desmarcado = são diferentes: entra como novo.
+    if (!r.par && !r.fixa && !r.parcela && !r.incluir) continue;
     if (!categoriaExiste(dados, r.categoriaId, t.tipo)) continue;
     const { lista, obj } = registroDoBanco(dados, t, r.categoriaId, t.descricao.trim().slice(0, 80));
     if (r.par && r.incluir) {
@@ -485,12 +548,17 @@ export function acharDuplicados(dados) {
       const chave = chavePar(`fixa:${fixa?.id}`, b.obj.id);
       if (fixa && !diferentes.has(chave)) candidatos.push({ chave, tipo: 'fixa', fixa, banco: b, p: 0.5 });
     }
+    if (b.lista === 'lancamentos') {
+      const ignorar = new Set([...diferentes].filter((k) => k.endsWith(`|${b.obj.id}`)).map((k) => k.split('|')[0]));
+      const p = parcelaParecida(dados, fb, ignorar);
+      if (p) candidatos.push({ chave: chavePar(p.chave, b.obj.id), tipo: 'parcela', parcela: resumoParcela(p), banco: b, p: p.p });
+    }
   }
   candidatos.sort((a, b) => a.p - b.p);
   const usados = new Set();
   const pares = [];
   for (const c of candidatos) {
-    const idMeu = c.meu?.obj.id;
+    const idMeu = c.meu?.obj.id ?? c.parcela?.chave;
     if (usados.has(c.banco.obj.id) || (idMeu && usados.has(idMeu))) continue;
     usados.add(c.banco.obj.id);
     if (idMeu) usados.add(idMeu);
@@ -508,6 +576,10 @@ export function juntarPar(dados, par) {
   const b = par.banco.obj;
   if (par.tipo === 'fixa') {
     remover(dados, b.id);
+    return;
+  }
+  if (par.tipo === 'parcela') {
+    if (registrarPagamento(dados, par.parcela.compraId, par.parcela.mes, b.data, b.valor)) remover(dados, b.id);
     return;
   }
   const m = par.meu.obj;
@@ -533,11 +605,15 @@ export function naoConfirmados(dados, hoje) {
   const de = somarDias(hoje, -35);
   const ate = somarDias(hoje, -DIAS_CONFERENCIA);
   const dentro = (d) => d >= de && d <= ate;
-  const comPar = new Set(acharDuplicados(dados).map((p) => p.meu?.obj.id).filter(Boolean));
-  return registrosAMao(dados)
-    .map((r) => ({ ...r, data: r.obj.data ?? r.obj.dataCompra }))
-    .filter((r) => dentro(r.data) && !comPar.has(r.obj.id))
-    .sort((a, b) => (a.data < b.data ? 1 : -1));
+  const comPar = new Set(acharDuplicados(dados).map((p) => p.meu?.obj.id ?? p.parcela?.chave).filter(Boolean));
+  const parcelas = parcelasEmAberto(dados)
+    .map((p) => ({ lista: 'parcela', obj: p.compra, data: p.data, parcela: resumoParcela(p) }))
+    .filter((r) => !comPar.has(r.parcela.chave));
+  return [
+    ...registrosAMao(dados).filter((r) => (r.obj.forma ?? 'cartao') === 'cartao' || r.lista === 'lancamentos')
+      .map((r) => ({ ...r, data: r.obj.data ?? r.obj.dataCompra })).filter((r) => !comPar.has(r.obj.id)),
+    ...parcelas,
+  ].filter((r) => dentro(r.data)).sort((a, b) => (a.data < b.data ? 1 : -1));
 }
 
 /** A partir de que dia buscar: 7 dias antes da última busca (pega o que o banco confirmou atrasado), ou 30 dias. */
@@ -545,4 +621,44 @@ export function buscarDesde(dados, hoje) {
   const base = dados.banco?.ultimaBusca?.slice(0, 10);
   if (base && dataValida(base) && base <= hoje) return somarDias(base, -7);
   return somarDias(hoje, -30);
+}
+
+// ---------- acertar tudo de uma vez ----------
+
+/** Categoria "Outros" do tipo (ou a primeira do tipo), para o que veio do banco sem categoria sugerida. */
+function categoriaPadrao(dados, tipo) {
+  const doTipo = dados.categorias.filter((c) => c.tipo === tipo);
+  return (doTipo.find((c) => c.id.startsWith('outros')) ?? doTipo[0])?.id ?? null;
+}
+
+/**
+ * Acerta tudo com o banco, numa cópia dos dados (quem chama decide se salva):
+ * 1) guarda limite do cartão e saldo da conta; 2) junta os repetidos que já existem;
+ * 3) importa o que falta: o que bate com um lançamento, parcela ou conta fixa seu confirma o seu, o resto entra
+ *    como novo (categoria sugerida, ou "Outros"); 4) deixa o saldo de hoje igual ao do banco.
+ * `resposta` = corpo de /transacoes. Devolve { juntados, confirmados, novos, saldoAntes, saldoBanco, semBanco }.
+ */
+export function acertarTudo(dados, resposta, hoje, agoraIso, gerarId) {
+  atualizarCartoes(dados, resposta?.cartoes, agoraIso);
+  atualizarContas(dados, resposta?.contas, agoraIso);
+  let juntados = 0;
+  for (let rodada = 0; rodada < 5; rodada++) {
+    const pares = acharDuplicados(dados);
+    if (!pares.length) break;
+    for (const par of pares) juntarPar(dados, par);
+    juntados += pares.length;
+  }
+  const transacoes = Array.isArray(resposta?.transacoes) ? resposta.transacoes : [];
+  const lista = prepararImportacao(dados, transacoes);
+  for (const r of lista) {
+    if (r.incluir && !categoriaExiste(dados, r.categoriaId, r.transacao.tipo)) r.categoriaId = categoriaPadrao(dados, r.transacao.tipo);
+  }
+  const { novos, confirmados } = aplicarImportacao(dados, lista, gerarId, agoraIso);
+  const comparacao = comparacaoSaldo(dados, hoje);
+  if (comparacao && comparacao.diferenca !== 0) acertarSaldo(dados, comparacao.banco, hoje);
+  return {
+    juntados, confirmados, novos,
+    saldoAntes: comparacao?.app ?? null, saldoBanco: comparacao?.banco ?? null,
+    semBanco: naoConfirmados(dados, hoje).length,
+  };
 }

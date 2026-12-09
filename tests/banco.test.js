@@ -5,6 +5,7 @@ import {
   sugerirCategoria, prepararImportacao, aplicarImportacao, buscarDesde, transacaoValida,
   normalizarDescricao, mesFaturaDe, semMarcaDeParcela, pontuacao, acharDuplicados, juntarPar,
   marcarDiferentes, naoConfirmados, atualizarCartoes, atualizarContas, comparacaoSaldo, acertarSaldo,
+  acertarTudo, parcelasEmAberto,
 } from '../js/banco.js';
 
 let seq = 0;
@@ -395,4 +396,88 @@ test('fatura paga antes do vencimento sai da conta no dia do pagamento', async (
   assert.equal(saldoEm(d, '2026-12-05'), -18716, 'paga dia 4: já saiu');
   assert.equal(saldoEm(d, '2026-12-31'), -18716, 'e não sai de novo no vencimento');
   assert.ok(validarDados(JSON.parse(JSON.stringify(d))).ok);
+});
+
+function divida(extra = {}) {
+  // Dívida com uma pessoa: R$ 300 em 3× de R$ 100, por Pix todo dia 5, a partir de nov/2026.
+  return { id: 'div', valorTotal: 30000, parcelas: 3, primeiraParcela: '2026-11', dataCompra: '2026-10-20',
+    categoriaId: 'outros-gasto', descricao: 'Dívida João', forma: 'outro', dia: 5, ...extra };
+}
+
+test('Pix que paga uma parcela fora do cartão confirma a parcela (não duplica) e conta na data do Pix', async () => {
+  const { saldoEm } = await import('../js/calculos.js');
+  const d = dadosPadrao();
+  d.comprasCartao.push(divida());
+  const pix = tx({ id: 'pix-1', descricao: 'Pix enviado JOAO SILVA', valor: 10000, data: '2026-12-12' });
+  const lista = prepararImportacao(d, [pix]);
+  assert.equal(lista.length, 1);
+  assert.equal(lista[0].parcela?.mes, '2026-12', 'mesmo valor e o nome bate: até 10 dias de diferença');
+  assert.deepEqual(aplicarImportacao(d, lista, novoId, '2026-12-13T12:00:00.000Z'), { novos: 0, confirmados: 1 });
+  assert.equal(d.lancamentos.length, 0);
+  assert.deepEqual(d.comprasCartao[0].pagamentos, [{ mes: '2026-12', data: '2026-12-12', valor: 10000 }]);
+  assert.equal(saldoEm(d, '2026-12-11'), -10000, 'antes do Pix só a parcela de novembro saiu');
+  assert.equal(saldoEm(d, '2026-12-12'), -20000);
+  assert.deepEqual(parcelasEmAberto(d).map((p) => p.mes), ['2026-11', '2027-01']);
+  const r = validarDados(JSON.parse(JSON.stringify(d)));
+  assert.ok(r.ok, r.erro);
+  assert.equal(r.dados.comprasCartao[0].pagamentos.length, 1);
+});
+
+test('Pix de outro valor ou sem relação não confirma parcela', () => {
+  const d = dadosPadrao();
+  d.comprasCartao.push(divida());
+  const lista = prepararImportacao(d, [
+    tx({ id: 'a', descricao: 'Pix enviado MARIA', valor: 10000, data: '2026-12-20' }),
+    tx({ id: 'b', descricao: 'Pix enviado JOAO', valor: 25000, data: '2026-12-05' }),
+  ]);
+  assert.ok(lista.every((r) => !r.parcela));
+});
+
+test('repetido já importado de uma parcela paga por Pix: juntar marca a parcela paga e apaga o importado', () => {
+  const d = dadosPadrao();
+  d.comprasCartao.push(divida());
+  d.lancamentos.push({ id: 'imp', tipo: 'gasto', valor: 10000, data: '2026-11-06', categoriaId: 'outros-gasto',
+    descricao: 'Pix enviado Joao', importado: true });
+  const pares = acharDuplicados(d);
+  assert.equal(pares.length, 1);
+  assert.equal(pares[0].tipo, 'parcela');
+  juntarPar(d, pares[0]);
+  assert.equal(d.lancamentos.length, 0);
+  assert.deepEqual(d.comprasCartao[0].pagamentos, [{ mes: '2026-11', data: '2026-11-06', valor: 10000 }]);
+  assert.equal(acharDuplicados(d).length, 0);
+});
+
+test('acertar tudo: junta, confirma, inclui o que falta e deixa o saldo igual ao do banco', async () => {
+  const { saldoEm } = await import('../js/calculos.js');
+  const d = dadosPadrao();
+  d.saldoInicial = { valor: 50000, data: '2026-11-01' };
+  d.comprasCartao.push(divida());
+  d.lancamentos.push(
+    { id: 'm1', tipo: 'gasto', valor: 4990, data: '2026-12-01', categoriaId: 'alimentacao-fora', descricao: 'Pizza' },
+    { id: 'b1', tipo: 'gasto', valor: 4990, data: '2026-12-02', categoriaId: 'outros-gasto', descricao: 'PIZZARIA', importado: true },
+  );
+  d.banco.importados = ['b1-banco']; // o repetido veio de uma busca anterior
+  const agora = new Date(2026, 11, 9, 10, 0).toISOString();
+  const resposta = {
+    transacoes: [
+      tx({ id: 'p1', descricao: 'Pix enviado Joao', valor: 10000, data: '2026-11-05' }),
+      tx({ id: 'p2', descricao: 'Pix enviado Joao', valor: 10000, data: '2026-12-04' }),
+      tx({ id: 'x1', descricao: 'Padaria', valor: 1500, data: '2026-12-03' }),
+      tx({ id: 'b1-banco', descricao: 'PIZZARIA', valor: 4990, data: '2026-12-02' }),
+    ],
+    contas: [{ nome: 'Conta', saldo: 7068 }],
+    cartoes: [],
+  };
+  const r = acertarTudo(d, resposta, '2026-12-09', agora, novoId);
+  assert.equal(r.juntados, 1);
+  assert.equal(r.confirmados, 2, 'as duas parcelas pagas por Pix');
+  assert.equal(r.novos, 1, 'só a padaria era nova');
+  assert.equal(r.saldoBanco, 7068);
+  assert.equal(saldoEm(d, '2026-12-09'), 7068);
+  assert.equal(d.lancamentos.filter((l) => l.descricao === 'Pizza').length, 1);
+  assert.equal(d.comprasCartao[0].pagamentos.length, 2);
+  assert.ok(validarDados(JSON.parse(JSON.stringify(d))).ok);
+  const r2 = acertarTudo(d, resposta, '2026-12-09', agora, novoId);
+  assert.deepEqual([r2.juntados, r2.confirmados, r2.novos], [0, 0, 0], 'rodar de novo não muda nada');
+  assert.equal(saldoEm(d, '2026-12-09'), 7068);
 });
