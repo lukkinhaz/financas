@@ -43,11 +43,12 @@ const REGRAS_GASTO = [
   ['saude', ['health', 'pharmac', 'drogaria', 'farmacia', 'droga', 'hospital', 'clinic', 'medic', 'dentist', 'laborat']],
   ['moradia', ['housing', 'rent', 'aluguel', 'condominio']],
   ['contas-casa', ['utilities', 'electricity', 'water', 'telecom', 'internet', 'energia', 'enel', 'sabesp', 'agua', 'vivo', 'claro', ' tim ', 'comgas']],
-  ['lazer', ['leisure', 'entertainment', 'streaming', 'netflix', 'spotify', 'cinema', 'travel', 'viagem', 'hotel', 'ingresso', 'disney', 'prime video']],
-  ['compras', ['shopping', 'clothing', 'electronics', 'amazon', 'mercado livre', 'mercadolivre', 'shopee', 'magalu', 'magazine', 'loja']],
+  ['lazer', ['leisure', 'entertainment', 'streaming', 'digital services', 'gaming', 'netflix', 'spotify', 'cinema', 'travel', 'viagem', 'hotel', 'ingresso', 'disney', 'prime video']],
+  ['compras', ['shopping', 'clothing', 'electronics', 'bookstore', 'kids and toys', 'sports goods', 'amazon', 'mercado livre', 'mercadolivre', 'shopee', 'magalu', 'magazine', 'loja']],
 ];
 const REGRAS_ENTRADA = [
   ['salario', ['salary', 'salario', 'folha', 'proventos']],
+  ['extra', ['cashback', 'non-recurring income', 'bonus', 'reembolso', 'estorno']],
 ];
 
 // Movimentos que não devem contar como gasto/entrada (já contados de outro jeito).

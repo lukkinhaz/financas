@@ -47,6 +47,9 @@ test('sugere a categoria já usada para a mesma descrição antes das palavras-c
   assert.equal(sugerirCategoria(d, tx({ descricao: 'XPTO' })), 'outros-gasto');
   assert.equal(sugerirCategoria(d, tx({ descricao: 'PAGAMENTO SALARIO', tipo: 'entrada' })), 'salario');
   assert.equal(sugerirCategoria(d, tx({ descricao: 'PIX recebido', tipo: 'entrada' })), 'outros-entrada');
+  assert.equal(sugerirCategoria(d, tx({ descricao: 'XPTO', categoriaBanco: 'Digital services' })), 'lazer');
+  assert.equal(sugerirCategoria(d, tx({ descricao: 'XPTO', categoriaBanco: 'Kids and toys' })), 'compras');
+  assert.equal(sugerirCategoria(d, tx({ descricao: 'XPTO', categoriaBanco: 'Cashback', tipo: 'entrada' })), 'extra');
 });
 
 test('recusa transação mal formada vinda da rede', () => {
