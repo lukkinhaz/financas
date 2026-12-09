@@ -6,8 +6,15 @@ import { hojeLocal } from '../datas.js';
 import { formatarMoeda, formatarData, formatarMes } from '../formato.js';
 import { fazerBackup, escolherArquivoTexto } from '../backup.js';
 import {
-  abrirFormSaldoInicial, abrirFormFixa, abrirFormCategoria, abrirFormCartao,
+  abrirFormSaldoInicial, abrirFormFixa, abrirFormCategoria, abrirFormCartao, abrirFormEstimativa,
 } from './formularios.js';
+
+function textoEstimativa(dados) {
+  const e = dados.estimativa ?? { modo: 'auto' };
+  if (e.modo === 'fixo') return `estimar ${formatarMoeda(e.valor)} por mês`;
+  if (e.modo === 'nenhum') return 'não estimar';
+  return 'estimar pela média dos meses anteriores';
+}
 import { nomeCategoria, valorComSinal } from './comum.js';
 
 function linha(titulo, subtitulo, valor, onclick, classeValor = '') {
@@ -87,7 +94,13 @@ export function telaAjustes(ctx) {
 
     secao('Cartão de crédito',
       h('ul', { class: 'lista cartao' },
-        linha('Vencimento', `dia ${dados.cartao.diaVencimento} de cada mês`, null, () => abrirFormCartao(ctx)))),
+        linha('Vencimento e limite',
+          `dia ${dados.cartao.diaVencimento} de cada mês · ${dados.cartao.limite ? `limite ${formatarMoeda(dados.cartao.limite)}` : 'sem limite informado'}`,
+          null, () => abrirFormCartao(ctx)))),
+
+    secao('Previsão',
+      h('ul', { class: 'lista cartao' },
+        linha('Gastos do dia a dia', textoEstimativa(dados), null, () => abrirFormEstimativa(ctx)))),
 
     secao('Backup',
       h('div', { class: 'cartao' },

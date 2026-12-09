@@ -7,6 +7,7 @@ export const CHAVE = 'financas.v1';
 export const VERSAO = 1;
 export const MAX_PARCELAS = 60;
 const FORMAS = ['cartao', 'outro'];
+const MODOS_ESTIMATIVA = ['auto', 'fixo', 'nenhum'];
 const SETE_DIAS_MS = 7 * 24 * 60 * 60 * 1000;
 
 const CATEGORIAS_PADRAO = [
@@ -28,11 +29,12 @@ export function dadosPadrao() {
   return {
     versao: VERSAO,
     saldoInicial: null,
-    cartao: { diaVencimento: 10 },
+    cartao: { diaVencimento: 10, limite: null },
     categorias: CATEGORIAS_PADRAO.map(([id, nome, tipo]) => ({ id, nome, tipo, limite: null })),
     lancamentos: [],
     comprasCartao: [],
     fixas: [],
+    estimativa: { modo: 'auto', valor: null },
     ultimoBackup: null,
   };
 }
@@ -72,6 +74,15 @@ function normalizar(obj) {
 
   if (!ehObjeto(obj.cartao) || !inteiroEntre(obj.cartao.diaVencimento, 1, 31)) {
     falha('Dia de vencimento do cartão inválido.');
+  }
+  // Campos da versão 1.2 (opcionais: dados e backups antigos não têm).
+  if (obj.cartao.limite != null && !inteiroPositivo(obj.cartao.limite)) falha('Limite do cartão inválido.');
+  let estimativa = { modo: 'auto', valor: null };
+  if (obj.estimativa != null) {
+    const e = obj.estimativa;
+    if (!ehObjeto(e) || !MODOS_ESTIMATIVA.includes(e.modo)) falha('Estimativa do dia a dia inválida.');
+    if (e.modo === 'fixo' && !inteiroPositivo(e.valor)) falha('Valor da estimativa do dia a dia inválido.');
+    estimativa = { modo: e.modo, valor: e.modo === 'fixo' ? e.valor : null };
   }
 
   const lista = (nome, rotulo) => {
@@ -147,8 +158,11 @@ function normalizar(obj) {
     ultimoBackup = obj.ultimoBackup;
   }
 
-  return { versao: VERSAO, saldoInicial, cartao: { diaVencimento: obj.cartao.diaVencimento },
-    categorias, lancamentos, comprasCartao, fixas, ultimoBackup };
+  return {
+    versao: VERSAO, saldoInicial,
+    cartao: { diaVencimento: obj.cartao.diaVencimento, limite: obj.cartao.limite ?? null },
+    categorias, lancamentos, comprasCartao, fixas, estimativa, ultimoBackup,
+  };
 }
 
 /** Confere estrutura e tipos. Devolve uma cópia só com os campos conhecidos. */

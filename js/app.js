@@ -1,19 +1,26 @@
 // Inicialização: estado, abas, avisos gerais e salvamento.
 
 import { carregar, salvar } from './dados.js';
-import { hojeLocal } from './datas.js';
+import { hojeLocal, mesDe } from './datas.js';
+import { formatarMesLongo } from './formato.js';
 import { telaInicio } from './telas/inicio.js';
 import { telaLancamentos } from './telas/lancamentos.js';
 import { telaPrevisao } from './telas/previsao.js';
 import { telaAjustes } from './telas/ajustes.js';
+import { telaCartao } from './telas/cartao.js';
 import { abrirFormLancamento } from './telas/formularios.js';
-import { faixa, botaoLink } from './telas/comum.js';
+import { faixa, botaoLink, capitalizar } from './telas/comum.js';
 
-const VERSAO_APP = '1.1.0';
+const VERSAO_APP = '1.2.0';
 
 const TELAS = {
-  inicio: { titulo: 'Início', render: telaInicio },
+  inicio: {
+    titulo: 'Olá! 👋',
+    subtitulo: (ctx) => capitalizar(formatarMesLongo(mesDe(ctx.hoje))),
+    render: telaInicio,
+  },
   lancamentos: { titulo: 'Lançamentos', render: telaLancamentos },
+  cartao: { titulo: 'Cartão', render: telaCartao },
   previsao: { titulo: 'Previsão', render: telaPrevisao },
   ajustes: { titulo: 'Ajustes', render: telaAjustes },
 };
@@ -29,6 +36,8 @@ const inicial = carregar(storage);
 const estado = {
   dados: inicial.dados,
   aba: 'inicio',
+  voltarPara: 'inicio',
+  animar: true,
   avisoCarregar: inicial.aviso,
   erroSalvar: false,
 };
@@ -42,7 +51,7 @@ const ctx = {
   },
   instalado: navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches,
   versao: VERSAO_APP,
-  ui: { mesLancamentos: null, mesDiario: null },
+  ui: { mesLancamentos: null, mesDiario: null, mesFatura: null, mesPrevisao: null },
   /** Aplica a mudança, salva e redesenha. Devolve true se salvou. */
   alterar(mudanca) {
     mudanca(estado.dados);
@@ -57,6 +66,8 @@ const ctx = {
   },
   redesenhar,
   irPara(aba) {
+    if (aba === 'ajustes' && estado.aba !== 'ajustes') estado.voltarPara = estado.aba;
+    estado.animar = estado.aba !== aba;
     estado.aba = aba;
     redesenhar();
     window.scrollTo(0, 0);
@@ -87,10 +98,22 @@ function avisosGerais() {
 
 function redesenhar() {
   const tela = TELAS[estado.aba];
-  document.getElementById('titulo').textContent = tela.titulo;
+  const titulo = typeof tela.titulo === 'function' ? tela.titulo(ctx) : tela.titulo;
+  document.getElementById('titulo').textContent = titulo;
+  document.getElementById('subtitulo').textContent = tela.subtitulo?.(ctx) ?? '';
+  document.getElementById('botao-voltar').hidden = estado.aba !== 'ajustes';
+  document.getElementById('botao-ajustes').hidden = estado.aba === 'ajustes';
   document.getElementById('avisos').replaceChildren(...avisosGerais());
-  document.getElementById('conteudo').replaceChildren(tela.render(ctx));
-  for (const botao of document.querySelectorAll('.abas button')) {
+  const conteudo = document.getElementById('conteudo');
+  conteudo.replaceChildren(tela.render(ctx));
+  // Animação de entrada só ao trocar de aba (não a cada alteração salva).
+  conteudo.classList.remove('entrando');
+  if (estado.animar) {
+    void conteudo.offsetWidth;
+    conteudo.classList.add('entrando');
+    estado.animar = false;
+  }
+  for (const botao of document.querySelectorAll('.abas button[data-aba]')) {
     const ativa = botao.dataset.aba === estado.aba;
     botao.classList.toggle('ativa', ativa);
     if (ativa) botao.setAttribute('aria-current', 'page');
@@ -98,10 +121,12 @@ function redesenhar() {
   }
 }
 
-for (const botao of document.querySelectorAll('.abas button')) {
+for (const botao of document.querySelectorAll('.abas button[data-aba]')) {
   botao.addEventListener('click', () => ctx.irPara(botao.dataset.aba));
 }
 document.getElementById('botao-novo').addEventListener('click', () => abrirFormLancamento(ctx));
+document.getElementById('botao-ajustes').addEventListener('click', () => ctx.irPara('ajustes'));
+document.getElementById('botao-voltar').addEventListener('click', () => ctx.irPara(estado.voltarPara));
 
 // Tocar fora da folha fecha a folha.
 const folha = document.getElementById('folha');

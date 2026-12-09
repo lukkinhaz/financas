@@ -8,13 +8,15 @@ import {
   valorParcelas, situacaoParcelas, primeiraParcelaDe, proximoVencimento,
 } from '../calculos.js';
 import { gerarId, categoriaEmUso, MAX_PARCELAS } from '../dados.js';
+import { mediaDiaADia, recentes } from '../projecao.js';
+import { iconeCategoria } from './icones.js';
 
 // ---------- peças comuns ----------
 
-function criarCampo(rotulo, entrada, dica) {
+function criarCampo(rotulo, entrada, dica, tag = 'label') {
   const textoRotulo = h('span', { class: 'campo-rotulo' }, rotulo);
   const textoErro = h('span', { class: 'campo-erro' });
-  const el = h('label', { class: 'campo' }, textoRotulo, entrada,
+  const el = h(tag, { class: 'campo' }, textoRotulo, entrada,
     dica ? h('span', { class: 'campo-dica' }, dica) : null, textoErro);
   return {
     el,
@@ -30,10 +32,10 @@ function criarCampo(rotulo, entrada, dica) {
   };
 }
 
-function segmentado(nome, rotulo, opcoes, valor, aoMudar) {
-  return h('div', { class: 'campo' },
-    h('span', { class: 'campo-rotulo' }, rotulo),
-    h('div', { class: 'segmentado', role: 'radiogroup', 'aria-label': rotulo },
+function segmentado(nome, rotulo, opcoes, valor, aoMudar, classe = '') {
+  return h('div', { class: `campo ${classe}` },
+    rotulo ? h('span', { class: 'campo-rotulo' }, rotulo) : null,
+    h('div', { class: 'segmentado', role: 'radiogroup', 'aria-label': rotulo || nome },
       opcoes.map(([v, texto]) => h('label', { class: 'segmento' },
         h('input', { type: 'radio', name: nome, value: v, checked: v === valor, onchange: () => aoMudar(v) }),
         h('span', {}, texto)))));
@@ -62,6 +64,40 @@ function preencherCategorias(select, dados, tipo, atual) {
   select.value = categorias.some((c) => c.id === atual) ? atual : '';
 }
 
+/**
+ * Grade de categorias com ícones (no lugar da lista de seleção).
+ * O elemento funciona como um campo: `.value` lê e define a categoria escolhida.
+ */
+function gradeCategorias(dados) {
+  const el = h('div', { class: 'grade-categorias', role: 'radiogroup', 'aria-label': 'Categoria', tabindex: '-1' });
+  let valor = '';
+  const marcar = () => {
+    for (const b of el.children) b.setAttribute('aria-checked', String(b.dataset.id === valor));
+  };
+  Object.defineProperty(el, 'value', {
+    get: () => valor,
+    set: (v) => {
+      valor = v;
+      marcar();
+    },
+  });
+  return {
+    el,
+    preencher(tipo, atual) {
+      const categorias = dados.categorias.filter((c) => c.tipo === tipo);
+      valor = categorias.some((c) => c.id === atual) ? atual : '';
+      el.replaceChildren(...categorias.map((c) => h('button', {
+        type: 'button', class: 'categoria-opcao', role: 'radio', dataset: { id: c.id },
+        onclick: () => {
+          el.value = c.id;
+          el.removeAttribute('aria-invalid');
+        },
+      }, iconeCategoria(c), h('span', {}, c.nome))));
+      marcar();
+    },
+  };
+}
+
 /** Mostra os erros nos campos; devolve true se não houver erro. */
 function semErros(campos, erros) {
   let primeiro = null;
@@ -73,10 +109,10 @@ function semErros(campos, erros) {
   return !primeiro;
 }
 
-function botoesAcao(aoExcluir, textoExcluir = 'Excluir') {
+function botoesAcao(aoExcluir, textoExcluir = 'Excluir', textoSalvar = 'Salvar') {
   return h('div', { class: 'acoes' },
     aoExcluir ? h('button', { type: 'button', class: 'botao perigo', onclick: aoExcluir }, textoExcluir) : null,
-    h('button', { type: 'submit', class: 'botao primario' }, 'Salvar'));
+    h('button', { type: 'submit', class: 'botao primario' }, textoSalvar));
 }
 
 function salvarNaLista(lista, item) {
@@ -118,8 +154,20 @@ export function abrirFormLancamento(ctx, item) {
     : original?.obj.valor;
 
   const cValor = criarCampo('Valor', entradaValor(valorInicial));
+  // Valor grande no topo, com "R$" ao lado.
+  cValor.el.classList.add('valor-topo');
+  const moeda = h('div', { class: 'moeda' }, h('span', { 'aria-hidden': 'true' }, 'R$'));
+  cValor.entrada.replaceWith(moeda);
+  moeda.append(cValor.entrada);
+  // O campo cresce com o número, para o "R$" ficar colado nele.
+  const ajustarLargura = () => {
+    cValor.entrada.size = Math.max(4, cValor.entrada.value.length + 1);
+  };
+  cValor.entrada.addEventListener('input', ajustarLargura);
+  ajustarLargura();
   const cData = criarCampo('Data', h('input', { type: 'date', value: dataInicial }));
-  const cCategoria = criarCampo('Categoria', h('select'));
+  const grade = gradeCategorias(dados);
+  const cCategoria = criarCampo('Categoria', grade.el, null, 'div');
   const cDescricao = criarCampo('Descrição',
     h('input', { type: 'text', maxlength: 80, placeholder: 'Opcional', value: original?.obj.descricao ?? '' }));
   const chkParcelado = h('input', { type: 'checkbox', checked: Boolean(compra && (compra.parcelas > 1 || compra.forma === 'outro')) });
@@ -134,14 +182,34 @@ export function abrirFormLancamento(ctx, item) {
   }));
   const previa = h('p', { class: 'previa' });
 
-  preencherCategorias(cCategoria.entrada, dados, tipo, original?.obj.categoriaId);
+  grade.preencher(tipo, original?.obj.categoriaId);
 
-  const grupoPagamento = segmentado('pagamento', 'Forma de pagamento',
-    [['conta', 'Pix / débito / dinheiro'], ['cartao', 'Cartão de crédito']], forma, (v) => {
+  // Atalhos: os últimos lançamentos do mesmo tipo (só ao lançar algo novo).
+  const recentesEl = h('div', { class: 'recentes', 'aria-label': 'Lançar de novo' });
+  function desenharRecentes() {
+    const lista = original ? [] : recentes(dados, tipo);
+    recentesEl.hidden = lista.length === 0;
+    recentesEl.replaceChildren(...lista.map((r) => {
+      const categoria = dados.categorias.find((c) => c.id === r.categoriaId);
+      return h('button', {
+        type: 'button', class: 'recente',
+        onclick: () => {
+          cValor.entrada.value = valorParaCampo(r.valor);
+          ajustarLargura();
+          grade.el.value = r.categoriaId;
+          cDescricao.entrada.value = r.descricao;
+          atualizar();
+        },
+      }, iconeCategoria(categoria), `${r.descricao || categoria?.nome || ''} ${formatarMoeda(r.valor).replace(/,00$/, '')}`);
+    }));
+  }
+
+  const grupoPagamento = segmentado('pagamento', 'Como pagou',
+    [['conta', 'Pix ou débito'], ['cartao', 'Cartão de crédito']], forma, (v) => {
       forma = v;
       atualizar();
     });
-  const linhaParcelado = h('label', { class: 'campo-check' }, chkParcelado, h('span', {}, 'Compra parcelada'));
+  const linhaParcelado = h('label', { class: 'campo-check' }, chkParcelado, h('span', {}, 'Parcelar'));
   const segValor = segmentado('modo-valor', 'Valor informado',
     [['parcela', 'De cada parcela'], ['total', 'Total da compra']], modoValor, (v) => {
       modoValor = v;
@@ -186,7 +254,8 @@ export function abrirFormLancamento(ctx, item) {
     else cMes.rotular('Próxima parcela em');
 
     if (parcelado()) cValor.rotular(modoValor === 'parcela' ? 'Valor de cada parcela' : 'Valor total da compra');
-    else cValor.rotular('Valor');
+    else cValor.rotular(tipo === 'gasto' ? 'Quanto gastou' : 'Quanto entrou');
+    if (botaoSalvar) botaoSalvar.textContent = tipo === 'gasto' ? 'Salvar gasto' : 'Salvar entrada';
     cData.rotular(ehCompra() ? 'Data da compra' : 'Data');
 
     const total = valorTotalDigitado(n);
@@ -276,20 +345,31 @@ export function abrirFormLancamento(ctx, item) {
     folha.fechar();
   }
 
+  const opcoesTipo = [['gasto', 'Gasto'], ['entrada', 'Entrada']];
+  if (!original) opcoesTipo.push(['fixa', 'Fixa']);
+  const botoes = botoesAcao(original ? excluir : null);
+  const botaoSalvar = botoes.querySelector('[type="submit"]');
+
   const formulario = h('form', { class: 'formulario', novalidate: true, onsubmit: salvar },
-    segmentado('tipo', 'Tipo', [['gasto', 'Gasto'], ['entrada', 'Entrada']], tipo, (v) => {
+    segmentado('tipo', '', opcoesTipo, tipo, (v) => {
+      if (v === 'fixa') {
+        abrirFormFixa(ctx);
+        return;
+      }
       tipo = v;
-      preencherCategorias(cCategoria.entrada, dados, tipo, cCategoria.entrada.value);
+      grade.preencher(tipo, grade.el.value);
+      desenharRecentes();
       atualizar();
-    }),
-    cValor.el, cData.el, cCategoria.el, cDescricao.el,
+    }, 'tipo-gasto'),
+    cValor.el, recentesEl, cCategoria.el, cData.el, cDescricao.el,
     grupoPagamento, linhaParcelado, grupoParcelas,
-    botoesAcao(original ? excluir : null));
+    botoes);
 
   let titulo = 'Novo lançamento';
   if (compra) titulo = compra.forma === 'outro' ? 'Compra parcelada' : 'Compra no cartão';
   else if (original) titulo = 'Editar lançamento';
   const folha = abrirFolha(titulo, formulario);
+  desenharRecentes();
   atualizar();
 }
 
@@ -487,15 +567,73 @@ export function abrirFormCartao(ctx) {
   const cDia = criarCampo('Dia de vencimento',
     selectNumeros(1, 31, (n) => `Dia ${n}`, ctx.dados.cartao.diaVencimento),
     'As parcelas saem da conta nesse dia. Mudar o dia move todas as parcelas, inclusive as já lançadas.');
+  const cLimite = criarCampo('Limite do cartão', entradaValor(ctx.dados.cartao.limite, 'Sem limite'),
+    'Opcional. Serve para mostrar quanto do limite ainda está livre.');
 
   function salvar(evento) {
     evento.preventDefault();
+    const textoLimite = cLimite.entrada.value.trim();
+    const limite = textoLimite ? lerValor(textoLimite) : null;
+    const erros = {};
+    if (textoLimite && limite == null) erros.limite = 'Informe um valor maior que zero ou deixe em branco.';
+    if (!semErros({ limite: cLimite }, erros)) return;
     ctx.alterar((d) => {
       d.cartao.diaVencimento = Number(cDia.entrada.value);
+      d.cartao.limite = limite;
     });
     folha.fechar();
   }
 
   const folha = abrirFolha('Cartão de crédito',
-    h('form', { class: 'formulario', novalidate: true, onsubmit: salvar }, cDia.el, botoesAcao(null)));
+    h('form', { class: 'formulario', novalidate: true, onsubmit: salvar }, cDia.el, cLimite.el, botoesAcao(null)));
+}
+
+// ---------- estimativa do dia a dia (previsão) ----------
+
+export function abrirFormEstimativa(ctx) {
+  const atual = ctx.dados.estimativa ?? { modo: 'auto', valor: null };
+  let modo = atual.modo;
+  const media = mediaDiaADia(ctx.dados, ctx.hoje);
+  const cValor = criarCampo('Quanto você gasta por mês no dia a dia', entradaValor(atual.valor ?? media?.valor),
+    'Mercado, transporte, lanches, farmácia: o que não é conta fixa nem parcela.');
+  const explicacao = h('p', { class: 'dica' });
+
+  let textoMedia = 'Ainda não há um mês completo de lançamentos para calcular a média. Até lá, use um valor fixo.';
+  if (media) {
+    const [a, b] = [media.meses[0], media.meses[media.meses.length - 1]];
+    const periodo = a === b ? formatarMes(a) : `${formatarMes(a)} a ${formatarMes(b)}`;
+    textoMedia = `Média dos gastos que você lançou em ${periodo}: ${formatarMoeda(media.valor)} por mês.`;
+  }
+
+  function atualizar() {
+    cValor.el.hidden = modo !== 'fixo';
+    if (modo === 'auto') explicacao.textContent = textoMedia;
+    else if (modo === 'fixo') explicacao.textContent = 'A previsão desconta esse valor todo mês, menos o que você já lançou.';
+    else explicacao.textContent = 'A previsão considera só o que está lançado. A sobra dos próximos meses tende a parecer maior.';
+  }
+
+  function salvar(evento) {
+    evento.preventDefault();
+    const valor = lerValor(cValor.entrada.value);
+    const erros = {};
+    if (modo === 'fixo' && valor == null) erros.valor = 'Informe um valor maior que zero.';
+    if (!semErros({ valor: cValor }, erros)) return;
+    ctx.alterar((d) => {
+      d.estimativa = { modo, valor: modo === 'fixo' ? valor : null };
+    });
+    folha.fechar();
+  }
+
+  const formulario = h('form', { class: 'formulario', novalidate: true, onsubmit: salvar },
+    h('p', {}, 'Para prever quanto vai sobrar, o app estima o que você ainda vai gastar no dia a dia de cada mês.'),
+    segmentado('modo-estimativa', 'Como estimar',
+      [['auto', 'Pela média'], ['fixo', 'Valor fixo'], ['nenhum', 'Não estimar']], modo, (v) => {
+        modo = v;
+        atualizar();
+      }),
+    explicacao,
+    cValor.el,
+    botoesAcao(null));
+  const folha = abrirFolha('Gastos do dia a dia', formulario);
+  atualizar();
 }

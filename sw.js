@@ -1,7 +1,7 @@
 // Service worker: guarda os arquivos do app para funcionar sem internet.
 // Ao mudar qualquer arquivo do app, aumente a versão aqui E em js/app.js (VERSAO_APP).
 
-const CACHE = 'financas-1.1.0';
+const CACHE = 'financas-1.2.0';
 
 const ARQUIVOS = [
   './',
@@ -14,11 +14,14 @@ const ARQUIVOS = [
   './js/dados.js',
   './js/datas.js',
   './js/formato.js',
+  './js/projecao.js',
   './js/ui.js',
   './js/telas/ajustes.js',
+  './js/telas/cartao.js',
   './js/telas/comum.js',
   './js/telas/diario.js',
   './js/telas/formularios.js',
+  './js/telas/icones.js',
   './js/telas/inicio.js',
   './js/telas/lancamentos.js',
   './js/telas/previsao.js',

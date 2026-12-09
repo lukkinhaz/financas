@@ -37,6 +37,13 @@ export function dataNoMes(mes, dia) {
   return `${mes}-${pad(Math.min(dia, ultimoDia(mes)))}`;
 }
 
+/** Soma (ou subtrai) dias a uma data 'AAAA-MM-DD'. */
+export function somarDias(data, n) {
+  const [a, m, d] = data.split('-').map(Number);
+  const r = new Date(Date.UTC(a, m - 1, d + n));
+  return `${pad(r.getUTCFullYear(), 4)}-${pad(r.getUTCMonth() + 1)}-${pad(r.getUTCDate())}`;
+}
+
 export function inicioDoMes(mes) {
   return `${mes}-01`;
 }

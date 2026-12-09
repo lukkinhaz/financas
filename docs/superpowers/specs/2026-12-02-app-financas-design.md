@@ -343,3 +343,60 @@ docs/              esta especificação e o plano
 - Todos os testes automáticos passando.
 - Fluxos manuais da seção 12 conferidos em tamanho de iPhone, sem erros no console.
 - Publicado em `https://lukkinhaz.github.io/financas/` (após o OK do usuário) e abrindo nesse endereço.
+
+## 14. Versão 1.2: novo visual e "quanto vai sobrar" (09/12/2026)
+
+Telas de exemplo aprovadas pelo usuário no chat. Os dados continuam só no aparelho; os backups da versão 1.1
+continuam sendo aceitos.
+
+### 14.1 Visual e navegação
+
+- Paleta violeta (gradiente `#4F46E5 → #7C4DFF → #C26BE0`), cartões brancos arredondados com sombra suave, tema
+  escuro pelo sistema. Fonte do sistema, nenhum recurso externo.
+- Barra de baixo: **Início · Lançamentos · ( + ) · Cartão · Previsão**. O **+** fica no centro, em destaque.
+- **Ajustes** sai da barra e vai para a engrenagem no topo; em Ajustes, a seta volta para a aba anterior.
+- Cada categoria padrão tem ícone e cor próprios (`js/telas/icones.js`); categorias criadas pelo usuário usam a
+  inicial do nome e uma cor fixa escolhida pelo id.
+- Animação curta de entrada só ao trocar de aba (respeita "reduzir movimento" do sistema).
+
+### 14.2 Telas
+
+- **Início:** saldo de hoje em destaque com a previsão para o fim do mês (com a estimativa, regra 14.3) e a linha do
+  saldo dia a dia; entradas e saídas do mês; **"Vence nos próximos 7 dias"** (contas fixas de gasto, parcelas fora do
+  cartão e a fatura do cartão agrupada por data); gastos do mês por categoria (rosca, 4 maiores + "Demais");
+  limites do mês. Tocar no saldo abre a Previsão; tocar na fatura abre o Cartão naquele mês.
+- **Lançar:** tipo (Gasto · Entrada · Fixa, que abre o formulário de conta fixa), valor grande no topo, **atalhos dos
+  últimos 3 lançamentos** do mesmo tipo (preenchem valor, categoria e descrição), **grade de categorias com ícones**,
+  data, descrição, "Como pagou" e a chave **Parcelar**. As regras do formulário (4.5 e 6.6) não mudaram.
+- **Cartão:** cartão com o limite usado e disponível (se o limite estiver informado), fatura do mês escolhido
+  (Anterior · Próxima · Seguinte, ou tocando nas barras), barras das 6 faturas seguintes e as compras da fatura com a
+  parcela (ex.: 4/10). "Próxima" = mês do próximo vencimento a partir de hoje.
+- **Previsão:** barras da **sobra** dos próximos 6 meses (tocar escolhe o mês), destaque "Neste mês / Em <mês> vai
+  sobrar (ou faltar)", aviso do primeiro mês com saldo negativo (ou, se não houver, com sobra negativa), a conta
+  "Como chegamos nesse valor", o gráfico Dia a dia (só o lançado) e o saldo previsto mês a mês (12 meses).
+
+### 14.3 Regras novas (`js/projecao.js`, testadas em `tests/projecao.test.js`)
+
+- **Média do dia a dia:** soma dos **gastos lançados à mão** (não conta contas fixas nem parcelas) dos até 3 meses
+  completos antes do mês atual, a partir do mês do primeiro lançamento, dividida pelo número desses meses. Sem nenhum
+  mês completo, não há média (estimativa 0 e aviso "sem histórico").
+- **Estimativa mensal** (Ajustes → Previsão → Gastos do dia a dia): `auto` (média), `fixo` (valor informado) ou
+  `nenhum`.
+- **Estimativa do mês** = estimativa mensal − gastos já lançados no mês, nunca menos que zero.
+- **Sobra do mês** (mês inteiro) = entradas − contas fixas − fatura do cartão − outras parcelas − gastos lançados −
+  estimativa do mês.
+- **Saldo previsto no fim do mês** = saldo no fim do mês (regra 6.2) − soma das estimativas do mês atual até ele.
+- **Limite usado do cartão** = soma das parcelas no cartão com vencimento de hoje em diante.
+
+### 14.4 Dados
+
+Campos novos, opcionais (dados e backups antigos sem eles continuam válidos):
+- `cartao.limite`: centavos (> 0) ou `null`;
+- `estimativa`: `{ "modo": "auto" | "fixo" | "nenhum", "valor": centavos ou null }` (valor só no modo `fixo`).
+
+A versão dos dados continua `1`. A versão 1.1 do app, se abrir um backup da 1.2, ignora esses campos.
+
+### 14.5 Fora desta versão
+
+Marcar conta como paga, data de fechamento da fatura, mais de um cartão ou conta, alterar um único mês de uma conta
+fixa, relatórios e metas, bloqueio por senha.

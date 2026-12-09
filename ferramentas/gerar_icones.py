@@ -14,8 +14,8 @@ FONTES = [
     "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
 ]
-TOPO = (0x14, 0x8F, 0x84)
-BASE = (0x0B, 0x5A, 0x54)
+TOPO = (0x7C, 0x4D, 0xFF)
+BASE = (0x43, 0x38, 0xCA)
 
 
 def fonte(tamanho):

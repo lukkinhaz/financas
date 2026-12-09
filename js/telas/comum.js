@@ -24,6 +24,18 @@ export function botaoLink(texto, onclick) {
   return h('button', { type: 'button', class: 'botao-link', onclick }, texto);
 }
 
+/** Valor em destaque com os centavos menores: "R$ 3.482,50". */
+export function valorGrande(centavos) {
+  const texto = formatarMoeda(centavos);
+  const i = texto.lastIndexOf(',');
+  return h('p', { class: 'valor-grande' }, texto.slice(0, i), h('small', {}, texto.slice(i)));
+}
+
+/** Título de uma seção da tela, com uma ação opcional à direita. */
+export function tituloSecao(texto, acao = null) {
+  return h('div', { class: 'titulo-secao' }, h('h2', {}, texto), acao);
+}
+
 /** Linha "rótulo .......... valor" usada em resumos. */
 export function linhaResumo(rotulo, valor, classe = '') {
   return h('div', { class: 'linha-resumo' }, h('span', {}, rotulo), h('strong', { class: classe }, valor));

@@ -6,11 +6,12 @@ import { mesDe, somarMeses } from '../datas.js';
 import { formatarMoeda, formatarMesLongo, formatarDiaLista } from '../formato.js';
 import { abrirFormLancamento, abrirFormFixa } from './formularios.js';
 import { capitalizar, nomeCategoria, valorComSinal, botaoLink } from './comum.js';
+import { iconeCategoria } from './icones.js';
 
 function marcador(m) {
   if (m.origem === 'fixa') return h('span', { class: 'marcador' }, 'fixa');
   if (m.origem === 'parcela' && m.totalParcelas === 1) return h('span', { class: 'marcador' }, 'cartão');
-  if (m.origem === 'parcela') return h('span', { class: 'marcador' }, `parcela ${m.parcela}/${m.totalParcelas}`);
+  if (m.origem === 'parcela') return h('span', { class: 'marcador parcela' }, `${m.parcela}/${m.totalParcelas}`);
   return null;
 }
 
@@ -23,11 +24,12 @@ export function itemMovimento(ctx, m, { comData = false } = {}) {
   const categoria = nomeCategoria(ctx.dados, m.categoriaId);
   return h('li', {},
     h('button', { type: 'button', class: 'item', onclick: () => abrir(ctx, m) },
+      iconeCategoria(ctx.dados.categorias.find((c) => c.id === m.categoriaId)),
       h('span', { class: 'item-texto' },
-        h('span', { class: 'item-titulo' }, m.descricao || categoria),
+        h('span', { class: 'item-titulo' }, m.descricao || categoria, ' ', marcador(m)),
         h('span', { class: 'item-sub' },
           comData ? `${m.data.slice(8, 10)}/${m.data.slice(5, 7)} · ` : '',
-          m.descricao ? categoria : '', ' ', marcador(m))),
+          m.descricao ? categoria : (m.origem === 'lancamento' ? 'lançamento' : m.origem === 'fixa' ? 'conta fixa' : 'parcela'))),
       h('span', { class: `valor ${m.tipo}` }, valorComSinal(m.tipo, m.valor))));
 }
 
