@@ -1,7 +1,7 @@
 // Tela Ajustes: saldo inicial, contas fixas, categorias, cartão, backup, instalação e versão.
 
 import { h, confirmar, mensagem } from '../ui.js';
-import { lerBackup } from '../dados.js';
+import { lerBackup, dadosPadrao } from '../dados.js';
 import { hojeLocal } from '../datas.js';
 import { formatarMoeda, formatarData, formatarMes } from '../formato.js';
 import { fazerBackup, escolherArquivoTexto } from '../backup.js';
@@ -19,7 +19,7 @@ import { nomeCategoria, valorComSinal } from './comum.js';
 import { lerConexao } from '../conexao.js';
 import {
   abrirFormConexao, buscarDoBanco, nomeServidor, abrirConferir, resumoConferencia,
-  abrirAcertarTudo, copiaAntesDoAcerto, desfazerAcerto, abrirRecomecar,
+  abrirAcertarTudo, copiaAntesDoAcerto, desfazerAcerto, abrirRecomecar, guardarCopia,
 } from './banco.js';
 
 function linha(titulo, subtitulo, valor, onclick, classeValor = '') {
@@ -65,6 +65,35 @@ async function importar(ctx) {
   if (ok) ctx.substituirDados(r.dados);
 }
 
+async function apagarTudo(ctx) {
+  const ok = await confirmar(
+    'Apagar todos os dados do app? Somem lançamentos, compras, parcelas, contas fixas, saldo inicial, '
+    + 'categorias criadas e configurações: o app fica como novo. Se quiser guardar alguma coisa, exporte um backup antes.',
+    'Apagar tudo',
+  );
+  if (!ok) return;
+  if (!guardarCopia(ctx.dados)) {
+    const seguir = await confirmar('Não consegui guardar uma cópia para desfazer. Apagar mesmo assim?', 'Apagar tudo');
+    if (!seguir) return;
+  }
+  ctx.substituirDados(dadosPadrao());
+  ctx.irPara('inicio');
+  await mensagem('Pronto', 'Todos os dados foram apagados. Se foi sem querer, dá para desfazer em Ajustes → Apagar dados.');
+}
+
+function secaoApagar(ctx) {
+  const copia = copiaAntesDoAcerto();
+  return secao('Apagar dados',
+    h('div', { class: 'cartao' },
+      h('p', { class: 'dica' }, 'Apaga tudo o que está no app e deixa como novo. A conexão com o banco continua.'),
+      copia
+        ? h('ul', { class: 'lista' },
+          linha('Desfazer a última mudança grande', `apagar tudo, acerto ou recomeço · ${quando(copia.em)}`, null, () => desfazerAcerto(ctx)))
+        : null,
+      h('div', { class: 'acoes' },
+        h('button', { type: 'button', class: 'botao perigo', onclick: () => apagarTudo(ctx) }, 'Apagar todos os dados'))));
+}
+
 function textoConferencia({ repetidos, semConfirmacao }) {
   if (!repetidos && !semConfirmacao) return 'tudo certo';
   const partes = [];
@@ -81,7 +110,6 @@ function secaoBanco(ctx) {
       botaoAdicionar('Conectar ao banco', () => abrirFormConexao(ctx)));
   }
   const ultima = ctx.dados.banco?.ultimaBusca;
-  const copia = copiaAntesDoAcerto();
   return secao('Banco (Open Finance)',
     h('ul', { class: 'lista cartao' },
       linha('Acertar tudo com o banco', 'junta repetidos, confirma o que você lançou e deixa o saldo igual ao do banco',
@@ -91,7 +119,6 @@ function secaoBanco(ctx) {
       linha('Conferir com o banco', textoConferencia(resumoConferencia(ctx)), null, () => abrirConferir(ctx)),
       linha('Recomeçar só com o banco', 'apaga seus lançamentos e deixa só o que está no banco',
         null, () => abrirRecomecar(ctx)),
-      copia ? linha('Desfazer o último acerto ou recomeço', `feito em ${quando(copia.em)}`, null, () => desfazerAcerto(ctx)) : null,
       linha('Servidor', nomeServidor(conexao), null, () => abrirFormConexao(ctx))));
 }
 
@@ -147,6 +174,8 @@ export function telaAjustes(ctx) {
         h('div', { class: 'acoes' },
           h('button', { type: 'button', class: 'botao secundario', onclick: () => importar(ctx) }, 'Importar'),
           h('button', { type: 'button', class: 'botao primario', onclick: () => fazerBackup(ctx) }, 'Exportar')))),
+
+    secaoApagar(ctx),
 
     secao('Como instalar no iPhone',
       h('ol', { class: 'cartao passos' },

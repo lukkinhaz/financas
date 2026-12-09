@@ -414,7 +414,7 @@ export function copiaAntesDoAcerto() {
   }
 }
 
-function guardarCopia(dados) {
+export function guardarCopia(dados) {
   try {
     localStorage.setItem(CHAVE_ANTES, JSON.stringify({ em: new Date().toISOString(), dados }));
     return true;
@@ -426,8 +426,8 @@ function guardarCopia(dados) {
 export async function desfazerAcerto(ctx) {
   const c = copiaAntesDoAcerto();
   if (!c) return;
-  const ok = await confirmar('Voltar os dados para como estavam antes do último acerto com o banco? '
-    + 'O que você lançou depois do acerto se perde.', 'Desfazer');
+  const ok = await confirmar('Voltar os dados para como estavam antes da última mudança grande (apagar tudo, acerto ou recomeço)? '
+    + 'O que você lançou depois disso se perde.', 'Desfazer', { perigo: false });
   if (!ok) return;
   const r = validarDados(c.dados);
   if (!r.ok) {
@@ -440,7 +440,7 @@ export async function desfazerAcerto(ctx) {
   } catch {
     // sem problema: a cópia só fica guardada
   }
-  await mensagem('Pronto', 'Os dados voltaram para como estavam antes do acerto.');
+  await mensagem('Pronto', 'Os dados voltaram para como estavam antes.');
 }
 
 function linhaResumo(texto) {
@@ -490,7 +490,7 @@ export async function abrirAcertarTudo(ctx) {
     folha.fechar();
     await mensagem('Pronto',
       `${saldoBanco != null ? `Saldo de hoje: ${formatarMoeda(saldoBanco)}, igual ao banco. ` : ''}`
-      + 'Se algo ficou estranho, dá para desfazer em Ajustes → Banco.');
+      + 'Se algo ficou estranho, dá para desfazer em Ajustes → Apagar dados.');
     if (resultado.semBanco) abrirConferir(ctx);
   };
 
@@ -565,7 +565,7 @@ export async function abrirRecomecar(ctx) {
       folha.fechar();
       await mensagem('Pronto',
         `Agora o app tem só o que está no banco${resumo.saldoBanco != null ? `, com saldo de ${formatarMoeda(resumo.saldoBanco)}` : ''}. `
-        + 'Daqui pra frente, lance o que for novo. Se precisar, dá para desfazer em Ajustes → Banco.');
+        + 'Daqui pra frente, lance o que for novo. Se precisar, dá para desfazer em Ajustes → Apagar dados.');
     };
     const chave = h('input', {
       type: 'checkbox', class: 'chave', checked: manterFixas,
@@ -595,7 +595,7 @@ export async function abrirRecomecar(ctx) {
             h('span', { class: 'item-titulo' }, `Manter as contas fixas e o salário (${fixas})`),
             h('span', { class: 'item-sub' }, manterFixas ? 'continuam na previsão dos próximos meses' : 'serão apagadas também')))
         : null,
-      h('p', { class: 'dica' }, 'Antes de apagar, o app guarda uma cópia: dá para desfazer em Ajustes → Banco.'),
+      h('p', { class: 'dica' }, 'Antes de apagar, o app guarda uma cópia: dá para desfazer em Ajustes → Apagar dados.'),
       h('div', { class: 'acoes importar-acoes' },
         h('button', { type: 'button', class: 'botao secundario', onclick: () => folha.fechar() }, 'Cancelar'),
         h('button', { type: 'button', class: 'botao perigo', onclick: apagar }, 'Apagar e recomeçar')));

@@ -484,3 +484,7 @@ no app, conciliar a fatura fechada com as compras lançadas.
 ## 19. Versão 1.5.1: "Recomeçar só com o banco" (09/12/2026)
 
 Ajustes → Banco → "Recomeçar só com o banco": busca os últimos 90 dias e, numa cópia, apaga todos os lançamentos e compras (os do usuário e os importados antes), zera a memória de importação, traz de novo tudo do banco (categoria sugerida ou "Outros"; compras do cartão com todas as parcelas) e põe o saldo inicial no primeiro dia buscado com o valor que deixa o saldo de hoje igual ao do banco. Categorias, cartão e previsão ficam; contas fixas ficam por padrão (opção para apagar). Mostra o resumo antes, guarda a cópia de antes e o "Desfazer" de Ajustes → Banco volta tudo.
+
+## 20. Versão 1.5.3: "Apagar todos os dados" (09/12/2026)
+
+Ajustes → Apagar dados → "Apagar todos os dados": depois de confirmar, guarda a cópia de antes (`financas.antes-do-acerto`) e troca os dados pelo padrão (app como novo). A conexão com o banco, que fica numa chave separada, continua. O "Desfazer a última mudança grande" foi para essa seção e vale para apagar tudo, acerto e recomeço.
